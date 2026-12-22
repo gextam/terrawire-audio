@@ -1,6 +1,7 @@
 # made by build.bat
 build/
 release/
+__pycache__/
 
 # fetched or set up on each computer
 JUCE/

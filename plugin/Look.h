@@ -33,7 +33,10 @@ void glowing (juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce
 /** Light from the window falling across the glass of a display. */
 void sheen (juce::Graphics&, juce::Rectangle<float>);
 
-/** The drop-down lists for key and scale. */
+/** The display of a drop-down list: the choice, cut short if it is too long, and an arrow. */
+void choice (juce::Graphics&, juce::Rectangle<float>, juce::String, float height, bool isLit, bool isRelevant);
+
+/** The drop-down lists. */
 class Menus final : public juce::LookAndFeel_V4
 {
 public:

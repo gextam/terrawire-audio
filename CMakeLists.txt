@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.22)
 
 set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")      # no runtime to install alongside the plugin
-project (TerrawireAudio VERSION 1.1.0 LANGUAGES C CXX)
+project (TerrawireAudio VERSION 1.2.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,6 +63,50 @@ target_compile_definitions (Terrawire PUBLIC ${juce_options})
 target_link_libraries (Terrawire
     PRIVATE engine artwork juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+# ---- The Windows app -------------------------------------------------------------------------------------------------
+if (WIN32)
+    juce_add_binary_data (deck_artwork HEADER_NAME DeckData.h NAMESPACE DeckData SOURCES assets/deck.jpg)
+
+    # Everything but the app's entry point, so that the tests can use it too
+    add_library (app_parts STATIC ${plugin_sources}
+        app/ClockBridge.cpp
+        app/Deck.cpp
+        app/Microphone.cpp
+        app/Studio.cpp
+        app/Takes.cpp)
+    target_include_directories (app_parts PUBLIC app plugin INTERFACE $<TARGET_PROPERTY:app_parts,INCLUDE_DIRECTORIES>)
+    target_compile_definitions (app_parts
+        PUBLIC ${juce_options} JUCE_ASIO=1 JUCE_DIRECTSOUND=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_STANDALONE_APPLICATION=1
+            JucePlugin_Name="TERRAWIRE AUDIO" _CRT_SECURE_NO_WARNINGS
+        INTERFACE $<TARGET_PROPERTY:app_parts,COMPILE_DEFINITIONS>)
+    target_link_libraries (app_parts
+        PRIVATE juce::juce_audio_utils
+        PUBLIC engine artwork deck_artwork juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+    juce_add_gui_app (TerrawireApp
+        PRODUCT_NAME "TERRAWIRE AUDIO"
+        DESCRIPTION "The only voice plugin you will ever need"
+        COMPANY_NAME "Terrawire Audio"
+        BUNDLE_ID com.terrawire.audio.app
+        ICON_BIG assets/icon.png)
+    target_sources (TerrawireApp PRIVATE app/Main.cpp)
+    target_compile_definitions (TerrawireApp PRIVATE
+        JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:TerrawireApp,JUCE_PRODUCT_NAME>"
+        JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:TerrawireApp,JUCE_VERSION>")
+    target_link_libraries (TerrawireApp PRIVATE app_parts)
+
+    # Runs the app's sound on real devices and reports how it went
+    add_executable (devices tests/devices.cpp)
+    target_link_libraries (devices PRIVATE app_parts)
+
+    # Opens the app's window off screen, plays a WAV through it and saves a picture
+    add_executable (app_shot tests/app_shot.cpp)
+    target_link_libraries (app_shot PRIVATE app_parts)
+
+    add_executable (app_test tests/app_test.cpp)
+    target_link_libraries (app_test PRIVATE app_parts)
+endif()
 
 # ---- Tests -----------------------------------------------------------------------------------------------------------
 add_executable (engine_test tests/engine_test.cpp)

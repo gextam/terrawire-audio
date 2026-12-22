@@ -2,8 +2,9 @@
 
 | Part | Used for | Licence |
 | --- | --- | --- |
-| [JUCE 8](https://github.com/juce-framework/JUCE) | Plugin formats, window, drawing | AGPLv3 (or a commercial licence from JUCE) |
+| [JUCE 8](https://github.com/juce-framework/JUCE) | Plugin formats, window, drawing, sound devices | AGPLv3 (or a commercial licence from JUCE) |
 | [VST3 SDK](https://github.com/steinbergmedia/vst3sdk), as included in JUCE | The VST3 format | MIT, Copyright (c) 2025 Steinberg Media Technologies GmbH |
+| ASIO SDK headers, as included in JUCE | Audio interfaces with an ASIO driver, in the app | GPLv3 (or a licence from Steinberg) |
 | [National Park](https://github.com/benhoepner/National-Park) typeface | All lettering | SIL Open Font License 1.1, see [assets/NationalPark-OFL.txt](assets/NationalPark-OFL.txt) |
 | HarfBuzz, SheenBidi, jpeglib, libpng, zlib, FLAC, Ogg Vorbis, as included in JUCE | Text, pictures, files | Old MIT, Apache 2.0, IJG, libpng/zlib, BSD: the texts are in the [JUCE source](https://github.com/juce-framework/JUCE/blob/8.0.15/LICENSE.md) |
 

@@ -1,5 +1,5 @@
 @echo off
-rem Builds TERRAWIRE AUDIO as VST2 and VST3 (64-bit Windows), runs the tests and fills the release folder.
+rem Builds TERRAWIRE AUDIO for 64-bit Windows as an app, VST2 and VST3, runs the tests and fills the release folder.
 rem
 rem   build.bat            build and test
 rem   build.bat --install  also copy the plugins to where DAWs look for them (close the DAW first)
@@ -28,10 +28,12 @@ set "JUCE_DIR=%JUCE_DIR:\=/%"
 set "MADE=%TERRAWIRE_BUILD%\Terrawire_artefacts\Release"
 set "HOST=%TERRAWIRE_BUILD%\host_test_artefacts\Release\host_test.exe"
 "%TERRAWIRE_BUILD%\engine_test.exe" || exit /b 1
+"%TERRAWIRE_BUILD%\app_test.exe" || exit /b 1
 "%HOST%" "%MADE%\VST\TERRAWIRE AUDIO.dll" || exit /b 1
 "%HOST%" "%MADE%\VST3\TERRAWIRE AUDIO.vst3" || exit /b 1
 
 if not exist "%ROOT%release" mkdir "%ROOT%release"
+copy /y "%TERRAWIRE_BUILD%\TerrawireApp_artefacts\Release\TERRAWIRE AUDIO.exe" "%ROOT%release\" >nul || (echo Could not replace the app. Is it still open? & exit /b 1)
 copy /y "%MADE%\VST\TERRAWIRE AUDIO.dll" "%ROOT%release\" >nul || exit /b 1
 if exist "%ROOT%release\TERRAWIRE AUDIO.vst3" rmdir /s /q "%ROOT%release\TERRAWIRE AUDIO.vst3"
 xcopy /e /i /q /y "%MADE%\VST3\TERRAWIRE AUDIO.vst3" "%ROOT%release\TERRAWIRE AUDIO.vst3" >nul || exit /b 1

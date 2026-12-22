@@ -30,23 +30,7 @@ void Selector::setRelevant (bool b)
 
 void Selector::paint (juce::Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat();
-    const bool lit = isMouseOver();
-    const auto colour = lit ? look::amber.brighter (0.5f) : look::amber;
-    const float strength = relevant || lit ? 1.0f : 0.42f;
-
-    auto text = area.reduced (11.0f, 0.0f);
-    const auto arrow = text.removeFromRight (9.0f);
-    look::glowing (g, names[choice], text, juce::Justification::centredLeft, 18.0f, colour, strength);
-
-    juce::Path down;
-    down.startNewSubPath (arrow.getCentreX() - 4.0f, arrow.getCentreY() - 2.0f);
-    down.lineTo (arrow.getCentreX(), arrow.getCentreY() + 2.5f);
-    down.lineTo (arrow.getCentreX() + 4.0f, arrow.getCentreY() - 2.0f);
-    g.setColour (colour.withMultipliedAlpha (0.8f * strength));
-    g.strokePath (down, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    look::sheen (g, area);
+    look::choice (g, getLocalBounds().toFloat(), names[choice], 18.0f, isMouseOver(), relevant);
 }
 
 void Selector::openList()

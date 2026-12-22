@@ -4,23 +4,40 @@
 
 ![The front panel: live input and output waveforms, key and scale, and five knobs for autotune, voice changer, robot, reverb and glitch](docs/terrawire-audio.jpg)
 
-A real-time voice effect for Ableton Live and other music software on Windows. Speak or sing into a microphone and it
-comes out tuned, deeper, higher, robotic, spacious or broken to pieces, while you watch both waveforms.
+A real-time voice effect for Windows. Speak or sing into a microphone and it comes out tuned, deeper, higher, robotic,
+spacious or broken to pieces, while you watch both waveforms. It comes in two forms with the same sound:
 
-**[Download the VST3 for Windows](https://github.com/gextam/terrawire-audio/releases/latest)**
+- **the app**, which needs nothing else: choose a microphone, press RECORD, and get a WAV file;
+- **the plugin**, a VST3 for Ableton Live and other music software.
 
-## Quick guide
+**[Download for Windows](https://github.com/gextam/terrawire-audio/releases/latest)**
 
-### Install
+## The app
 
-1. Download the zip from the link above and unpack it.
-2. Copy the whole `TERRAWIRE AUDIO.vst3` folder to `C:\Program Files\Common Files\VST3`.
-3. Rescan plugins in your music software. In Ableton Live 10.1 or newer that is **Preferences > Plug-Ins > Rescan**, with
-   *Use VST3 Plug-In System Folders* switched on.
+![The app: the same front panel, with a recording deck under it that has buttons for record, play, hear myself and files, a display, and lists for the microphone and the speaker](docs/terrawire-app.jpg)
 
-Live 9 cannot load VST3. For that, [build the VST2 version](#build-it-yourself).
+1. Download the App zip from the link above, unpack it and start `TERRAWIRE AUDIO.exe`. There is nothing to install. The
+   program is not signed, so Windows may warn you the first time: choose **More info > Run anyway**.
+2. Choose your **microphone** and **speaker** at the bottom right. If your audio interface has an ASIO driver, pick that: it
+   has the shortest delay.
+3. Turn the knobs while you speak. Put on headphones and press **HEAR MYSELF** to listen to the result live. Without
+   headphones the speakers will howl.
+4. Press **RECORD**, or the **R** key, and press it again to stop. **PLAY**, or the space bar, plays the take.
+5. **Drag the take** from the display straight into a track of your music program, or press **FILES** to see it in its folder.
 
-### The controls
+Takes are 24-bit stereo WAV files, called *Take 001*, *Take 002* and so on, in the folder `TERRAWIRE AUDIO` inside your
+*Music* folder. The effects are already in them.
+
+| The display says | What to do |
+| --- | --- |
+| **Windows blocks the mic** | Open *Settings > Privacy & security > Microphone* and let desktop apps use it. |
+| **This mic is silent** | It sends nothing at all. Check for a mute key, or choose another microphone. |
+| **The mic is unplugged** | Plug it back in: the app picks it up by itself. A take that was running has been saved. |
+| **Another program uses it** | Close the program that has taken the microphone for itself. |
+| **... does not answer** | That ASIO driver has no device connected. Choose another. |
+| **Take 001, 2 gaps** | Sound was lost while recording. Close other busy programs and try again. |
+
+## The controls
 
 The sound passes the knobs from left to right.
 
@@ -36,6 +53,17 @@ The sound passes the knobs from left to right.
 - **Turn a knob:** drag up or down, or use the mouse wheel. Hold **Shift** for fine steps. Double-click to go back to 0.
 - **Choose a key or scale:** click the display, or turn the mouse wheel over it.
 - With every knob at 0 the sound passes through untouched.
+
+## The plugin
+
+### Install
+
+1. Download the VST3 zip from the link above and unpack it.
+2. Copy the whole `TERRAWIRE AUDIO.vst3` folder to `C:\Program Files\Common Files\VST3`.
+3. Rescan plugins in your music software. In Ableton Live 10.1 or newer that is **Preferences > Plug-Ins > Rescan**, with
+   *Use VST3 Plug-In System Folders* switched on.
+
+Live 9 cannot load VST3. For that, [build the VST2 version](#build-it-yourself).
 
 ### Record your voice with the effects on, in Ableton Live
 
@@ -67,16 +95,17 @@ git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git
 build.bat
 ```
 
-This runs the tests and puts both versions in `release`: the VST3 folder, and `TERRAWIRE AUDIO.dll`, the VST2 for Live 9.
-Copy the DLL to the VST folder set in Live's preferences. The VST2 is not offered as a download because Steinberg no longer
+This runs the tests and puts everything in `release`: the app (`.exe`), the VST3 folder, and `TERRAWIRE AUDIO.dll`, the VST2
+for Live 9. Copy the DLL to the VST folder set in Live's preferences. The VST2 is not offered as a download because Steinberg no longer
 licenses that format.
 
 | Folder | Contents |
 | --- | --- |
 | `engine/` | The sound, in plain C++17 with no framework |
 | `plugin/` | The JUCE plugin and its window |
-| `skin/` | The Blender script that models and renders the front panel |
-| `tests/` | Checks of the sound and of the finished plugins, plus tools to run a WAV file through the engine |
+| `app/` | The app: microphone, speaker, recording, and the deck under the front panel |
+| `skin/` | The Blender scripts that model and render the front panel, the deck and the icon |
+| `tests/` | Checks of the sound, the app and the finished plugins, plus tools to run a WAV file through the engine |
 | `vst2/` | The VST 2.4 interface, written for this project from its published layout |
 
 ## How it works
@@ -86,14 +115,19 @@ licenses that format.
   are played back closer together or further apart, and faster or slower.
 - **The robot** is a 28-band vocoder driven by a pulse train that shares the voice's pitch.
 - **The reverb** is a network of 16 delays that feed each other.
+- **The app** runs at the pace of the microphone and keeps half a second in hand, so a recording has no holes in it. A speaker
+  on another device has its own clock; what you hear is stretched by a few millionths to match, and the recording is not
+  touched.
 
 ## Tested with
 
-The VST2 has been used in Ableton Live 9.5. The VST3 passes the same automatic tests in a plugin host, but has not been
+The app has been used on Windows 11 with a laptop's own microphone and with a Focusrite Scarlett 6i6, through Windows and
+through ASIO, and takes have been dragged from it into Ableton Live 9.5. The VST2 has been used in Live 9.5. The VST3 passes the same automatic tests in a plugin host, but has not been
 tried in a DAW yet: reports are welcome under [Issues](https://github.com/gextam/terrawire-audio/issues).
 
 ## Licence
 
 [GNU AGPL v3](LICENSE), which building on the free version of [JUCE](https://juce.com) requires. Parts by others are listed in
-[THIRD-PARTY.md](THIRD-PARTY.md). VST is a trademark of Steinberg Media Technologies GmbH. Ableton and Live are trademarks of
+[THIRD-PARTY.md](THIRD-PARTY.md). VST is a trademark of Steinberg Media Technologies GmbH. ASIO is a trademark and software of
+Steinberg Media Technologies GmbH. Ableton and Live are trademarks of
 Ableton AG. This project is not connected with either company.

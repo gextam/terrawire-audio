@@ -22,6 +22,9 @@ void Scope::advance (double seconds)
         return;
     }
 
+    // A fast screen refreshes 240 times a second, which would only keep the computer busy
+    if (seconds - last < 1.0 / 75.0) return;
+
     const double before = head, step = juce::jlimit (0.0, 0.25, seconds - last) * WaveLog::slicesPerSecond;
     last = seconds;
 
