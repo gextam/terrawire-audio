@@ -1,0 +1,7 @@
+# made by build.bat
+build/
+release/
+
+# fetched or set up on each computer
+JUCE/
+build.local.bat
