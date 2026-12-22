@@ -3,30 +3,28 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "VoiceEngine.h"
 
-/** The last few seconds of a signal, reduced to what a waveform display needs.
-    The audio thread writes; the window may read at any time without holding it up. */
-class WaveLog
+/** The last moments of a signal, for the analyzers. The audio thread writes; the window may read at any time without holding
+    it up. */
+class SoundLog
 {
 public:
-    struct Slice { float low = 0.0f, high = 0.0f, average = 0.0f; };
+    static constexpr juce::uint32 capacity = 1 << 15;
 
-    static constexpr juce::uint32 capacity = 2048;
-    static constexpr double slicesPerSecond = 344.0;
-
-    void prepare (double sampleRate);
+    void prepare (double sampleRate) noexcept           { rate.store (sampleRate, std::memory_order_release); }
     void add (const float* left, const float* right, int numSamples) noexcept;
 
-    /** Number of slices written so far; slices [count - capacity, count) can be read. */
+    double sampleRate() const noexcept                  { return rate.load (std::memory_order_acquire); }
+
+    /** How many samples there have been so far. */
     juce::uint32 count() const noexcept                 { return written.load (std::memory_order_acquire); }
-    Slice get (juce::uint32 index) const noexcept;
+
+    /** The newest samples, left and right together, the very last one at the end. At most half the capacity. */
+    void copyLatest (float* sound, int numSamples) const noexcept;
 
 private:
-    struct Cell { std::atomic<float> low { 0.0f }, high { 0.0f }, average { 0.0f }; };
-
-    std::array<Cell, capacity> cells;
+    std::array<std::atomic<float>, capacity> cells {};
     std::atomic<juce::uint32> written { 0 };
-    int samplesPerSlice = 128, filled = 0;
-    float low = 0.0f, high = 0.0f, energy = 0.0f;
+    std::atomic<double> rate { 0.0 };
 };
 
 //======================================================================================================================
@@ -60,7 +58,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState state;
-    WaveLog inputWave, outputWave;
+    SoundLog inputSound, outputSound;
 
 private:
     void run (juce::AudioBuffer<float>&, const tw::Settings&);

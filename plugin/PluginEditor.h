@@ -1,9 +1,9 @@
 #pragma once
 
+#include "Analyzer.h"
 #include "Knob.h"
 #include "Look.h"
 #include "PluginProcessor.h"
-#include "Scope.h"
 #include "Selector.h"
 
 class TerrawireEditor final : public juce::AudioProcessorEditor
@@ -13,12 +13,12 @@ public:
 
     void paint (juce::Graphics&) override;
 
-    /** Moves the two displays on. Called once per screen refresh, with the time in seconds. */
+    /** Moves the two analyzers on. Called once per screen refresh, with the time in seconds. */
     void advance (double seconds);
 
 private:
     juce::SharedResourcePointer<look::Skin> skin;
-    Scope input, output;
+    Analyzer input, output;
     Knob autotune, voice, robot, reverb, glitch;
     Selector key, scale;
     juce::VBlankAttachment refresh;

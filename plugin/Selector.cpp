@@ -30,7 +30,7 @@ void Selector::setRelevant (bool b)
 
 void Selector::paint (juce::Graphics& g)
 {
-    look::choice (g, getLocalBounds().toFloat(), names[choice], 18.0f, isMouseOver(), relevant);
+    look::choice (g, *this, names[choice], names[choice].replace ("Pentatonic", "Penta.").replace ("Harmonic", "Harm."), relevant || isMouseOver());
 }
 
 void Selector::openList()

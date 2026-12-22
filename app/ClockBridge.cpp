@@ -28,14 +28,15 @@ void ClockBridge::configure()
     position = (double) written.load();                 // what is in the ring belongs to the old arrangement
     correction = 0.0;
     learned = 0.0;
+    steady = false;
     if (rateIn <= 0.0 || rateOut <= 0.0) return;
 
     step = rateIn / rateOut;
-    if (const double wanted = juce::jmin (1.0, rateOut / rateIn); wanted != cutoff) sinc.design (cutoff = wanted);
+    if (const double highest = juce::jmin (1.0, rateOut / rateIn); highest != cutoff) sinc.design (cutoff = highest);
     for (auto& s : scratch) s.resize ((size_t) (chunk * step * 1.01) + 2 * Sinc::half + 8);
 
     // Sound comes in lumps and leaves in lumps, so one of each has to be in hand, plus 3 ms for things running late
-    target = blockOut * step + blockIn + Sinc::half + 0.003 * rateIn;
+    wanted = target = blockOut * step + blockIn + Sinc::half + 0.003 * rateIn;
 }
 
 void ClockBridge::push (const float* left, const float* right, int numSamples, double now) noexcept
@@ -97,46 +98,59 @@ void ClockBridge::pull (float* left, float* right, int numSamples, double now) n
 
     if (! running)
     {
-        if (microphone - position < target) return;
+        if (microphone - position < target) { handed += numSamples * step; return; }
         position = microphone - target;
-        average = target;
+        average = nearly = target;
+        age = 0.0;
+        centred = 0;
         gain = 0.0f;
         running = true;
     }
 
-    // Far behind, because the loudspeaker paused or took its time to start: go to where it should be, blending over
+    // Go to where it should be, blending over: far behind, because the loudspeaker paused or took its time to start, or a
+    // little beside it, because the first calls came early or late. Look at that after one, two and four seconds.
+    const double seconds = numSamples / rateOut, each = juce::jmin (1.0, seconds / 0.2);
     int blend = 0;
-    if (microphone - position > target + 0.05 * rateIn || average > target + 0.008 * rateIn)
+    const bool behind = microphone - position > target + 0.05 * rateIn || average > target + 0.008 * rateIn;
+    if (behind || (centred < 3 && age > (double) (1 << centred)))
     {
+        const double by = (behind ? microphone - position : average) - target;
         if (microphone - position < size - 4 * chunk)
         {
             blend = juce::jmin (chunk, numSamples);
             render (position, old[0].data(), old[1].data(), blend);
         }
         else gain = 0.0f;
-        position = microphone - target;
-        average = target;
+        position += by;
+        average = nearly = target;
+        centred = behind ? 0 : centred + 1;
+        if (behind) age = 0.0;
     }
 
-    // Steer the pace to keep the distance
-    const double seconds = numSamples / rateOut;
-    average += juce::jmin (1.0, seconds / 0.4) * (microphone - position - average);
-    const double error = average - target;
-    double steady = learned.load (std::memory_order_relaxed);
-    if (std::abs (error) < 0.004 * rateIn) steady = juce::jlimit (-0.001, 0.001, steady + error * seconds * 0.09 / rateIn);
-    correction = juce::jlimit (-0.004, 0.004, steady + error * 0.6 / rateIn);
-    learned.store (steady, std::memory_order_relaxed);
+    // Steer the pace to keep the distance: quickly at first, then ever more slowly, unless it is really off
+    age += seconds;
+    nearly += each * (microphone - position - nearly);
+    average += each * (nearly - average);
+    const double error = average - target, off = std::abs (error) / rateIn;
+    const double pull = juce::jmax (0.02, juce::jmin (0.6, 4.0 / age), juce::jmin (0.6, 0.6 * juce::square (off / 0.003)));
+    double pace = learned.load (std::memory_order_relaxed);
+    if (off < 0.004) pace = juce::jlimit (-0.001, 0.001, pace + error * seconds * 0.375 * pull * pull / rateIn);
+    correction = juce::jlimit (-0.004, 0.004, pace + error * pull / rateIn);
+    learned.store (pace, std::memory_order_relaxed);
     waiting.store (average / rateIn, std::memory_order_relaxed);
+    steady.store (off < 0.002 && centred == 3, std::memory_order_relaxed);
+    moved.store (handed - position, std::memory_order_relaxed);
+    handed += numSamples * step;
 
     // How much of this can be played with what has arrived?
-    const double pace = step * (1.0 + correction);
-    const int possible = (int) juce::jlimit (0.0, (double) numSamples, std::floor ((newest - position - Sinc::half - 1.0) / pace));
+    const double advance = step * (1.0 + correction);
+    const int possible = (int) juce::jlimit (0.0, (double) numSamples, std::floor ((newest - position - Sinc::half - 1.0) / advance));
 
     for (int done = 0; done < possible;)
     {
         const int n = juce::jmin (chunk, possible - done);
         render (position, left + done, right + done, n);
-        position += n * pace;
+        position += n * advance;
         done += n;
     }
 
@@ -156,7 +170,7 @@ void ClockBridge::pull (float* left, float* right, int numSamples, double now) n
 
     if (possible < numSamples)
     {
-        // Ran dry: fade out, collect some sound first, and keep a little more in hand from now on
+        // Ran dry: fade out and collect some sound first. If that has happened lately as well, keep more in hand from now on.
         const int n = juce::jmin (fade, possible);
         for (int i = 0; i < n; ++i)
         {
@@ -165,7 +179,8 @@ void ClockBridge::pull (float* left, float* right, int numSamples, double now) n
             right[possible - n + i] *= out;
         }
         running = false;
-        target = juce::jmin (target + 0.004 * rateIn, 0.15 * rateIn + blockIn + blockOut * step);
+        steady = false;
+        if (age < 30.0) wanted = target = juce::jmin (target + 0.004 * rateIn, 0.15 * rateIn + blockIn + blockOut * step);
         ranOut.fetch_add (1, std::memory_order_relaxed);
     }
 }

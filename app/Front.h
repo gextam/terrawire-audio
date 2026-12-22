@@ -2,26 +2,22 @@
 #pragma once
 
 #include "Deck.h"
+#include "DotText.h"
 #include "Panel.h"
 #include "PluginEditor.h"
 
 /** Tooltips that look like the displays. */
 struct Tips final : juce::LookAndFeel_V4
 {
-    static juce::TextLayout layOut (const juce::String& text)
-    {
-        juce::AttributedString words;
-        words.setJustification (juce::Justification::centred);
-        words.append (text, look::bold (13.5f, 0.02f), look::amber);
-        juce::TextLayout layout;
-        layout.createLayoutWithBalancedLineLengths (words, 330.0f);
-        return layout;
-    }
+    static constexpr int perLine = 32, lineHeight = 16;
+    explicit Tips (const juce::Component& c) : where (c) {}
 
     juce::Rectangle<int> getTooltipBounds (const juce::String& text, juce::Point<int> mouse, juce::Rectangle<int> area) override
     {
-        const auto layout = layOut (text);
-        const int w = juce::roundToInt (layout.getWidth()) + 22, h = juce::roundToInt (layout.getHeight()) + 12;
+        const auto lines = dots::wrap (text, perLine);
+        int longest = 0;
+        for (const auto& l : lines) longest = juce::jmax (longest, l.length());
+        const int w = (int) std::ceil (dots::widthOf (longest, dots::Pixels (&where).whole (look::smallDots))) + 24, h = lines.size() * lineHeight + 12;
         return juce::Rectangle<int> (mouse.x > area.getCentreX() ? mouse.x - w - 12 : mouse.x + 20, mouse.y > area.getCentreY() ? mouse.y - h - 8 : mouse.y + 20, w, h)
                    .constrainedWithin (area.reduced (6));
     }
@@ -31,8 +27,12 @@ struct Tips final : juce::LookAndFeel_V4
         g.fillAll (look::glass);
         g.setColour (juce::Colour (0xff77787a));
         g.drawRect (0, 0, w, h, 1);
-        layOut (text).draw (g, juce::Rectangle<int> (w, h).toFloat());
+        const auto lines = dots::wrap (text, perLine);
+        for (int k = 0; k < lines.size(); ++k)
+            dots::draw (g, nullptr, lines[k], juce::Rectangle<int> (12, 8 + k * lineHeight, w - 20, lineHeight - 4).toFloat(), juce::Justification::centredLeft, look::smallDots, look::white);
     }
+
+    const juce::Component& where;
 };
 
 class Front final : public juce::Component
@@ -72,7 +72,7 @@ public:
     Deck deck { studio };
 
 private:
-    Tips tipStyle;
+    Tips tipStyle { *this };
     juce::TooltipWindow tips { this, 700 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Front)

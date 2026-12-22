@@ -2,3 +2,4 @@
 *.bat text eol=crlf
 *.jpg binary
 *.ttf binary
+third_party/** linguist-vendored

@@ -1,4 +1,5 @@
 // Checks that every knob does what it says, on voices whose pitch is known exactly.
+#include "Spectrum.h"
 #include "VoiceEngine.h"
 
 #include <chrono>
@@ -329,6 +330,33 @@ int main()
         }
         check (clean (l) && peakOf (l) < 2.0, "knobs can be thrown about while it runs", "peak " + num (peakOf (l)));
         check (slowest < 1.0, "slowest buffer of 64 samples (1.45 ms of sound)", num (slowest, 3) + " ms");
+    }
+
+    std::puts ("Analyzer");
+    for (double rate : { 22050.0, 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        tw::Spectrum spectrum;
+        spectrum.prepare (rate);
+        Sound x ((size_t) spectrum.samples());
+        float level[tw::Spectrum::bands];
+        bool own = true;
+        double nearest = -200.0, off = 0.0;
+        int tones = 0;
+        for (int b = 0; b < tw::Spectrum::bands && tw::Spectrum::middles[b] < 0.45 * rate; ++b, ++tones)
+        {
+            // A tone at a tenth of full level belongs into its own bar, and hardly into the ones beside it
+            const double hz = tw::Spectrum::middles[b], lift = 2.5 * std::max (0.0, std::log2 (hz / 400.0));
+            for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.1 * std::sin (2.0 * tw::kPi * hz * (double) i / rate));
+            spectrum.measure (x.data(), level);
+            own &= std::max_element (level, level + tw::Spectrum::bands) == level + b;
+            off = std::max (off, std::abs (level[b] + 20.0 - lift));
+            for (int other : { b - 1, b + 1 })                          // below 80 Hz, where no voice sings, notes are too close to tell apart
+                if (b >= 2 && other < tw::Spectrum::bands) nearest = std::max (nearest, (double) (level[other] - level[b]));
+        }
+        std::fill (x.begin(), x.end(), 0.0f);
+        spectrum.measure (x.data(), level);
+        check (own && off < 2.0 && nearest < -15.0 && *std::max_element (level, level + tw::Spectrum::bands) < -90.0f, "at " + num (rate / 1000.0, 1) + " kHz",
+               std::to_string (tones) + " tones light their own bars to within " + num (off, 1) + " dB, the bars beside them stay " + num (-nearest, 0) + " dB lower");
     }
 
     std::printf ("\n%d passed, %d failed\n", passed, failed);

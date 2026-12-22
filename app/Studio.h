@@ -1,4 +1,4 @@
-// The app without its window: microphone -> effects -> recording and loudspeaker.
+// The app without its window: microphone -> filters -> effects -> recording and loudspeaker.
 //
 // The effects run on the microphone's thread, so a recording holds every sample the microphone delivered, whatever the
 // loudspeaker is doing. The two may be different devices with different sample rates (see ClockBridge). With an audio
@@ -7,7 +7,9 @@
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "ClockBridge.h"
+#include "FeedbackFilter.h"
 #include "Microphone.h"
+#include "NoiseFilter.h"
 #include "PluginProcessor.h"
 #include "Takes.h"
 
@@ -55,11 +57,24 @@ public:
     const Port& wantedLoudspeaker() const noexcept      { return wishOut; }
 
     /** What the user should know about, or nothing. */
-    juce::String trouble() const;
+    juce::String trouble() const;                       // fits two lines of twelve characters
+
+    /** Whether the microphone has just been driven to its limit, where the sound breaks up. */
+    bool isTooLoud() const noexcept                     { return juce::Time::getMillisecondCounter() < tooLoudUntil.load(); }
 
     //---- Hearing yourself --------------------------------------------------------------------------------------------
-    void setHearing (bool shouldHear) noexcept          { hearing = shouldHear; }
+    void setHearing (bool shouldHear) noexcept          { hearing = shouldHear; feedback.setActive (hearing.load() && wantsFeedbackFilter); }
     bool isHearing() const noexcept                     { return hearing.load(); }
+
+    //---- What the microphone hears besides the voice -----------------------------------------------------------------
+    /** Takes background noise out. */
+    void setNoiseFilter (bool shouldWork) noexcept      { noise.setActive (shouldWork); }
+    bool hasNoiseFilter() const noexcept                { return noise.isActive(); }
+
+    /** Takes the loudspeaker out, while you hear yourself. */
+    void setFeedbackFilter (bool shouldWork) noexcept   { wantsFeedbackFilter = shouldWork; setHearing (isHearing()); }
+    bool hasFeedbackFilter() const noexcept             { return wantsFeedbackFilter; }
+    const FeedbackFilter& feedbackFilter() const noexcept { return feedback; }
 
     //---- Takes -------------------------------------------------------------------------------------------------------
     bool record();
@@ -84,9 +99,11 @@ public:
     void pretend (const float* const* channels, int numChannels, int numSamples, double sampleRate);
     void pretend (const Port& microphone, const Port& loudspeaker)  { in = microphone; out = loudspeaker; }
 
-    /** What an ASIO driver talks to. */
-    juce::AudioIODeviceCallback& socket() noexcept      { return asio; }
+    /** Lets time pass as fast as a test can go. */
+    std::function<double()> clock = [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; };
 
+    /** What an ASIO driver talks to. */
+    juce::AudioIODeviceCallback& socket() noexcept      { pretending = true; return asio; }
 
     double sampleRate() const noexcept                  { return rate; }
     const ClockBridge& link() const noexcept            { return bridge; }
@@ -122,7 +139,7 @@ private:
     void connect();                                     // opens whatever is missing
     void change (Port& which, const Port& wanted);
     void tell (const juce::String& what);
-    void prepareEffects (double sampleRate);
+    void prepareEffects (double sampleRate, int block, bool sameDevice);
     int countGaps() const noexcept;
 
     void work (const float* const* channels, int numChannels, int numSamples) noexcept;
@@ -138,21 +155,25 @@ private:
     ClockBridge bridge;
 
     // The microphone's thread
-    juce::AudioBuffer<float> voice { 2, Microphone::largestBlock };
+    juce::AudioBuffer<float> voice { 2, Microphone::largestBlock }, monitor { 2, Microphone::largestBlock };   // for the recording, for the loudspeaker
+    NoiseFilter noise;
+    FeedbackFilter feedback;
+    bool oneDevice = false;                             // microphone and loudspeaker share a clock
+    float hearingNow = 0.0f;
+    std::atomic<bool> hearing { false };
     juce::MidiBuffer noNotes;
     std::vector<float> levels;                          // loudness of each channel, to find the one with the microphone
     int listeningTo = 0;
     float swing = 1.0f;                                 // from the previous channel to this one
     int previous = 0;
     std::atomic<int> silence { 0 };                     // samples since the microphone last gave anything but zeros
+    std::atomic<juce::uint32> tooLoudUntil { 0 };
     double rate = 0.0;
     bool pretending = false;
 
     // The loudspeaker's thread
     juce::AudioBuffer<float> heard { 2, Microphone::largestBlock };
     double speakerRate = 48000.0;
-    float hearingNow = 0.0f;
-    std::atomic<bool> hearing { false };
 
     // The message thread
     std::unique_ptr<juce::AudioIODeviceType> asioDrivers, quickWindows, plainWindows;
@@ -162,6 +183,7 @@ private:
     juce::String faultIn, faultOut, note;
     juce::uint32 noteUntil = 0, retryAt = 0;
     int gapsBefore = 0, gapsAfter = 0;
+    bool wantsFeedbackFilter = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Studio)
 };

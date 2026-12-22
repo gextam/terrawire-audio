@@ -3,8 +3,8 @@
 
 TerrawireEditor::TerrawireEditor (TerrawireProcessor& p)
     : AudioProcessorEditor (p),
-      input (p.inputWave, "INPUT", look::copperDark, look::copper),
-      output (p.outputWave, "OUTPUT", look::wireGreen, look::wireYellow),
+      input (p.inputSound, "INPUT"),
+      output (p.outputSound, "OUTPUT"),
       autotune (p.state, "autotune", "Autotune", 0),
       voice (p.state, "voice", "Voice Changer", 1),
       robot (p.state, "robot", "Robot", 2),

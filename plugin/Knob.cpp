@@ -1,4 +1,5 @@
 #include "Knob.h"
+#include "DotText.h"
 #include "Look.h"
 #include "Panel.h"
 
@@ -72,7 +73,7 @@ void Knob::paint (juce::Graphics& g)
     cut (juce::Colour (0xff1d1d1f), 2.6f, 0.45f);
 
     const auto window = readout();
-    look::glowing (g, getTextFromValue (getValue()), window, juce::Justification::centred, 18.5f,
-                   isMouseOverOrDragging() ? look::amber.brighter (0.5f) : look::amber);
     look::sheen (g, window);
+    dots::draw (g, this, getTextFromValue (getValue()), window.reduced (4.0f, 0.0f), juce::Justification::centred, look::largeDots, look::white,
+                isMouseOverOrDragging() ? 2.0f : 1.0f);
 }

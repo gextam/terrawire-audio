@@ -1,5 +1,6 @@
 #include "Look.h"
 #include "BinaryData.h"
+#include "DotText.h"
 
 namespace look
 {
@@ -16,16 +17,6 @@ juce::Font bold (float height, float spacing)
     return juce::Font (juce::FontOptions (skin->boldFace).withHeight (height).withKerningFactor (spacing));
 }
 
-void glowing (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification where, float height, juce::Colour colour, float strength)
-{
-    g.setFont (bold (height, 0.02f));
-    g.setColour (colour.withAlpha (0.10f * strength));
-    for (const auto& [dx, dy] : { std::pair { -1.6f, 0.0f }, { 1.6f, 0.0f }, { 0.0f, -1.6f }, { 0.0f, 1.6f }, { -1.1f, -1.1f }, { 1.1f, 1.1f }, { -1.1f, 1.1f }, { 1.1f, -1.1f } })
-        g.drawText (text, area.translated (dx, dy), where, false);
-    g.setColour (colour.withMultipliedAlpha (strength));
-    g.drawText (text, area, where, false);
-}
-
 void sheen (juce::Graphics& g, juce::Rectangle<float> r)
 {
     juce::Path band;
@@ -39,28 +30,21 @@ void sheen (juce::Graphics& g, juce::Rectangle<float> r)
     g.fillRect (r.withHeight (7.0f));
 }
 
-void choice (juce::Graphics& g, juce::Rectangle<float> area, juce::String text, float height, bool isLit, bool isRelevant)
+void choice (juce::Graphics& g, const juce::Component& where, const juce::String& text, const juce::String& shorter, bool isRelevant)
 {
-    const auto colour = isLit ? amber.brighter (0.5f) : amber;
-    const float strength = isRelevant || isLit ? 1.0f : 0.42f;
-
-    auto space = area.reduced (11.0f, 0.0f);
-    const auto arrow = space.removeFromRight (9.0f);
-    const auto widthOf = [height] (const juce::String& t) { return juce::GlyphArrangement::getStringWidth (bold (height, 0.02f), t); };
-    if (widthOf (text) > space.getWidth())
-    {
-        while (text.isNotEmpty() && widthOf (text + "...") > space.getWidth() - 4.0f) text = text.dropLastCharacters (1).trimEnd();
-        text += "...";
-    }
-    glowing (g, text, space, juce::Justification::centredLeft, height, colour, strength);
-
-    juce::Path down;
-    down.startNewSubPath (arrow.getCentreX() - 4.0f, arrow.getCentreY() - 2.0f);
-    down.lineTo (arrow.getCentreX(), arrow.getCentreY() + 2.5f);
-    down.lineTo (arrow.getCentreX() + 4.0f, arrow.getCentreY() - 2.0f);
-    g.setColour (colour.withMultipliedAlpha (0.8f * strength));
-    g.strokePath (down, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    const auto area = where.getLocalBounds().toFloat();
+    const auto colour = glass.interpolatedWith (white, isRelevant ? 1.0f : 0.60f);
+    const float pitch = dots::Pixels (g, &where).whole (smallDots);
     sheen (g, area);
+    auto space = area.withTrimmedLeft (7.5f).withTrimmedRight (5.5f);
+    dots::draw (g, &where, juce::String::charToString (0x25bc), space.removeFromRight (dots::widthOf (1, pitch)), juce::Justification::centredRight, smallDots, colour);
+    space.removeFromRight (1.5f * pitch);
+
+    // Rather cut short than smaller, so that all lists look alike
+    const int room = dots::charactersIn (space.getWidth(), pitch);
+    auto shown = dots::plain (text);
+    if (shown.length() > room && dots::canShow (shown)) shown = dots::cut (dots::plain (shorter), room);
+    dots::draw (g, &where, shown, space, juce::Justification::centredLeft, smallDots, colour);
 }
 
 //======================================================================================================================
@@ -80,32 +64,29 @@ void Menus::drawPopupMenuItemWithOptions (juce::Graphics& g, const juce::Rectang
     auto row = area.toFloat().reduced (1.0f, 0.0f);
     if (item.isSeparator)
     {
-        g.setColour (amber.withAlpha (0.25f));
-        g.fillRect (row.withSizeKeepingCentre (row.getWidth() - 16.0f, 1.0f));
+        g.setColour (white.withAlpha (0.35f));
+        for (float x = row.getX() + 8.0f; x < row.getRight() - 8.0f; x += 4.0f) g.fillRect (x, row.getCentreY() - 0.5f, 2.0f, 1.0f);
         return;
     }
     if (isHighlighted)
     {
-        g.setColour (amber);
-        g.fillRoundedRectangle (row, 3.0f);
+        g.setColour (white);
+        g.fillRect (row);
     }
 
-    const auto ink = isHighlighted ? glass : amber;
-    if (item.isTicked)
-    {
-        g.setColour (ink);
-        g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ row.getX() + 11.0f, row.getCentreY() }));
-    }
-    row.removeFromLeft (21.0f);
-    g.setColour (ink);
-    g.setFont (bold (15.5f, 0.02f));
-    g.drawText (item.text, row, juce::Justification::centredLeft, false);
+    // The line under the mouse is dark on white, as such screens do it
+    const auto ink = isHighlighted ? glass : white;
+    const float glow = isHighlighted ? 0.0f : 1.0f;
+    row.removeFromLeft (7.0f);
+    const auto mark = row.removeFromLeft (13.0f);
+    if (item.isTicked) dots::draw (g, nullptr, juce::String::charToString (0x25b6), mark, juce::Justification::centredLeft, smallDots, ink, glow);
+    dots::draw (g, nullptr, item.text, row, juce::Justification::centredLeft, smallDots, ink, glow);
 }
 
-void Menus::getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int, int& idealWidth, int& idealHeight, const juce::PopupMenu::Options&)
+void Menus::getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int, int& idealWidth, int& idealHeight, const juce::PopupMenu::Options& options)
 {
-    idealWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (bold (15.5f, 0.02f), text)) + 40;
-    idealHeight = isSeparator ? 9 : 23;
+    idealWidth = (int) std::ceil (dots::widthOf (dots::plain (text).length(), dots::Pixels (options.getTargetComponent()).whole (smallDots))) + 32;
+    idealHeight = isSeparator ? 8 : 24;
 }
 
 } // namespace look

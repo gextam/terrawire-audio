@@ -79,9 +79,9 @@ juce::String Microphone::error() const
     switch ((HRESULT) failure)
     {
         case S_OK:                                      return {};
-        case E_ACCESSDENIED:                            return "Windows blocks the mic";
+        case E_ACCESSDENIED:                            return "Mic blocked by Windows";
         case AUDCLNT_E_DEVICE_IN_USE:
-        case AUDCLNT_E_EXCLUSIVE_MODE_ONLY:             return "Another program uses it";
+        case AUDCLNT_E_EXCLUSIVE_MODE_ONLY:             return "Another app uses it";
         case AUDCLNT_E_SERVICE_NOT_RUNNING:             return "Windows audio is off";
         case AUDCLNT_E_DEVICE_INVALIDATED:
         case HRESULT_FROM_WIN32 (ERROR_NOT_FOUND):      return "The mic is unplugged";
@@ -104,11 +104,20 @@ void Microphone::run()
 }
 
 /** Asks for the sound exactly as the device delivers it, or converted by Windows to 48 kHz stereo. */
-static HRESULT openClient (IMMDevice& device, bool converted, ComPtr<IAudioClient>& client, int& channels, double& rate)
+static HRESULT openClient (IMMDevice& device, bool converted, ComPtr<IAudioClient>& client, int& channels, double& rate, bool& untouched)
 {
     client.Reset();
     WAVEFORMATEX* native = nullptr;
     HRESULT r = device.Activate (__uuidof (IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**> (client.GetAddressOf()));
+
+    // No noise suppression and the like by Windows, where the device can do without
+    ComPtr<IAudioClient2> newer;
+    AudioClientProperties wish {};
+    wish.cbSize = sizeof (wish);
+    wish.eCategory = AudioCategory_Other;
+    wish.Options = AUDCLNT_STREAMOPTIONS_RAW;
+    untouched = SUCCEEDED (r) && ! converted && SUCCEEDED (client.As (&newer)) && SUCCEEDED (newer->SetClientProperties (&wish));
+
     if (SUCCEEDED (r)) r = client->GetMixFormat (&native);
     if (FAILED (r)) return r;
 
@@ -143,13 +152,18 @@ void Microphone::capture()
     ComPtr<IAudioClient> stream;
     ComPtr<IAudioCaptureClient> sound;
     int channels = 0;
+    bool converted = false;
 
     HRESULT r = CoCreateInstance (__uuidof (MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS (&all));
     if (SUCCEEDED (r)) r = all->GetDevice (id.toWideCharPointer(), &device);
     if (FAILED (r)) return fail (r);
 
-    r = openClient (*device.Get(), false, stream, channels, rate);
-    if (FAILED (r) && r != E_ACCESSDENIED && r != AUDCLNT_E_DEVICE_IN_USE) r = openClient (*device.Get(), true, stream, channels, rate);
+    r = openClient (*device.Get(), false, stream, channels, rate, untouched);
+    if (FAILED (r) && r != E_ACCESSDENIED && r != AUDCLNT_E_DEVICE_IN_USE)
+    {
+        converted = true;
+        r = openClient (*device.Get(), true, stream, channels, rate, untouched);
+    }
     if (FAILED (r)) return fail (r);
 
     REFERENCE_TIME period = 100000;
@@ -170,6 +184,7 @@ void Microphone::capture()
     std::vector<const float*> pointers;
     for (auto& s : split) pointers.push_back (s.data());
     bool first = true;
+    UINT64 expected = 0;                                // the number of the next sample, as the device counts them
 
     r = stream->Start();
     const HANDLE next[] = { finish, ready.h };
@@ -180,10 +195,18 @@ void Microphone::capture()
             BYTE* data = nullptr;
             UINT32 frames = 0;
             DWORD flags = 0;
-            if (FAILED (r = sound->GetBuffer (&data, &frames, &flags, nullptr, nullptr))) break;
+            UINT64 position = 0;
+            if (FAILED (r = sound->GetBuffer (&data, &frames, &flags, &position, nullptr))) break;
 
-            if ((flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0 && ! first) ++numGaps;
+            if ((flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0 && ! first)
+            {
+                ++numGaps;
+                for (auto& s : split) std::fill (s.begin(), s.end(), 0.0f);
+                auto missing = ! converted && position > expected && position - expected <= (UINT64) rate ? (int) (position - expected) : 0;
+                for (int n; missing > 0; missing -= n) client.microphoneHeard (pointers.data(), channels, n = juce::jmin (largestBlock, missing));
+            }
             first = false;
+            expected = position + frames;
 
             const auto* in = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 ? nullptr : reinterpret_cast<const float*> (data);
             for (UINT32 done = 0; done < frames;)

@@ -4,6 +4,9 @@
 // ignore this drop or repeat a little sound every now and then, which is what makes such recordings choppy. Here the
 // microphone sets the pace of everything that matters (the effects and the recording), and only what you hear is stretched
 // or squeezed, by a few millionths, to fit the loudspeaker.
+//
+// The longer it runs, the slower it steers. Windows' devices call up to a millisecond early or late, and that should not move
+// the sound to and fro: the feedback filter has to know the way from the loudspeaker back to the microphone exactly.
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -26,6 +29,16 @@ public:
 
     /** How long it takes from the microphone to the loudspeaker's hands, in seconds. */
     double delay() const noexcept                       { return waiting.load (std::memory_order_relaxed); }
+
+    /** The least number of the microphone's samples that lie between push() and the air. */
+    int least() const noexcept                          { return (int) (wanted.load (std::memory_order_relaxed) - 0.003 * rateIn + blockOut * step); }
+
+    /** How much longer, in the microphone's samples, the sound takes than at some other moment, as far as this bridge can
+        tell: it knows its own steering and jumps, but not how the clocks differ. */
+    double extra() const noexcept                       { return moved.load (std::memory_order_relaxed); }
+
+    /** Whether both sides are running and it has found its place between them. */
+    bool isSteady() const noexcept                      { return steady.load (std::memory_order_relaxed); }
 
     /** How often the loudspeaker ran out of sound. */
     int dropouts() const noexcept                       { return ranOut.load (std::memory_order_relaxed); }
@@ -50,10 +63,14 @@ private:
 
     bool running = false;
     double position = 0.0;                              // where the loudspeaker is, counted in the microphone's samples
-    double target = 0.0, average = 0.0, correction = 0.0;       // the distance to the microphone: wanted, measured
+    double target = 0.0, average = 0.0, nearly = 0.0, correction = 0.0;     // the distance to the microphone: wanted, measured, on the way to that
+    double age = 0.0;                                   // seconds since it started
+    int centred = 0;                                    // how often it has gone to the exact place since then
+    double handed = 0.0;                                // what the loudspeaker has got so far, by the microphone's nominal clock
     float gain = 0.0f;
     std::vector<float> scratch[2], old[2];
 
-    std::atomic<double> waiting { 0.0 }, learned { 0.0 };
+    std::atomic<double> waiting { 0.0 }, learned { 0.0 }, wanted { 0.0 }, moved { 0.0 };
+    std::atomic<bool> steady { false };
     std::atomic<int> ranOut { 0 };
 };

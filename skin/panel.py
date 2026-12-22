@@ -2,7 +2,7 @@
 
     blender -b -P skin/panel.py -- out.png [scale] [samples]
 
-Everything that never changes is in the picture; the plugin draws the waveforms, the numbers and the pointers of the
+Everything that never changes is in the picture; the plugin draws the analyzers, the letters and the pointers of the
 knobs on top. Distances are in window pixels (900 x 474, y downwards), the same ones plugin/Panel.h uses. The script prints
 where the tops of the knobs end up in the picture, because the camera sees the outer knobs slightly from the side.
 """

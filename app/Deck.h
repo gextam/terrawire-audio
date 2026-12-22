@@ -1,5 +1,5 @@
-// The lower unit of the app: record, play, hear yourself, and which microphone and speaker to use. Like the front panel it
-// is a picture (assets/deck.jpg, made by skin/deck.py) with everything that changes drawn on top.
+// The lower unit of the app: record, play, the filters, hear yourself, and which microphone and speaker to use. Like the front
+// panel it is a picture (assets/deck.jpg, made by skin/deck.py) with everything that changes drawn on top.
 #pragma once
 
 #include "Look.h"
@@ -9,7 +9,7 @@
 class LampButton final : public juce::Button
 {
 public:
-    enum class Sign { record, play, hear, files };
+    enum class Sign { record, play, noise, feedback, hear, files };
 
     LampButton (const juce::String& name, Sign, juce::Point<float> middle, float radius, juce::Colour light);
 
@@ -46,7 +46,6 @@ public:
 private:
     Studio& studio;
     juce::String time, state, detail;                   // without a state, the detail is a warning
-    juce::Colour colour;
     bool dot = false, dragging = false, dragged = false, wasRecording = false, justSaved = false;
 };
 
@@ -101,7 +100,7 @@ private:
 
     Studio& studio;
     const juce::Image picture;
-    LampButton record, play, hear, files;
+    LampButton record, play, noise, feedback, hear, files;
     Display display;
     DeviceList microphone, speaker;
 

@@ -1,7 +1,7 @@
 // Opens the app's window off screen, plays a WAV into it at normal speed as if it came from the microphone, and saves a
 // picture.
 //
-//   app_shot in.wav out.png [--scale 2] [--seconds 4] [--record] [--play] [--hear] [autotune=80 voice=-4 key=9 scale=2 ...]
+//   app_shot in.wav out.png [--scale 2] [--seconds 4] [--record] [--play] [--noise] [--hear] [autotune=80 voice=-4 key=9 scale=2 ...]
 #include "Front.h"
 #include "Wav.h"
 
@@ -28,6 +28,7 @@ int main (int argc, char** argv)
             else if (a == "--seconds" && i + 1 < argc) seconds = std::atof (argv[++i]);
             else if (a == "--record")                  recording = true;
             else if (a == "--play")                    playing = true;
+            else if (a == "--noise")                   front.studio.setNoiseFilter (true);
             else if (a == "--hear")                    front.studio.setHearing (true);
             else if (auto* p = front.processor.state.getParameter (a.upToFirstOccurrenceOf ("=", false, false)))
                 p->setValueNotifyingHost (p->convertTo0to1 (a.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));

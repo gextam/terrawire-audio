@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.22)
 
 set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")      # no runtime to install alongside the plugin
-project (TerrawireAudio VERSION 1.2.0 LANGUAGES C CXX)
+project (TerrawireAudio VERSION 1.3.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,11 +31,12 @@ juce_add_binary_data (artwork HEADER_NAME BinaryData.h NAMESPACE BinaryData SOUR
     assets/panel.jpg)
 
 set (plugin_sources
+    plugin/Analyzer.cpp
+    plugin/DotText.cpp
     plugin/Knob.cpp
     plugin/Look.cpp
     plugin/PluginEditor.cpp
     plugin/PluginProcessor.cpp
-    plugin/Scope.cpp
     plugin/Selector.cpp)
 
 set (juce_options
@@ -68,11 +69,25 @@ target_link_libraries (Terrawire
 if (WIN32)
     juce_add_binary_data (deck_artwork HEADER_NAME DeckData.h NAMESPACE DeckData SOURCES assets/deck.jpg)
 
+    # Tells voice from noise: see third_party/rnnoise
+    set (rnnoise third_party/rnnoise/src)
+    add_library (rnnoise STATIC
+        ${rnnoise}/celt_lpc.c ${rnnoise}/denoise.c ${rnnoise}/kiss_fft.c ${rnnoise}/nnet.c ${rnnoise}/nnet_default.c
+        ${rnnoise}/parse_lpcnet_weights.c ${rnnoise}/pitch.c ${rnnoise}/rnn.c ${rnnoise}/rnnoise_data.c ${rnnoise}/rnnoise_tables.c)
+    target_include_directories (rnnoise PUBLIC third_party/rnnoise/include ${rnnoise})
+    target_compile_definitions (rnnoise PRIVATE _CRT_SECURE_NO_WARNINGS)
+    if (MSVC)
+        target_compile_options (rnnoise PRIVATE /O2 /fp:fast /W0 /D__SSE2__)     # every 64-bit PC has SSE2, but this compiler does not say so
+    endif()
+
     # Everything but the app's entry point, so that the tests can use it too
     add_library (app_parts STATIC ${plugin_sources}
         app/ClockBridge.cpp
         app/Deck.cpp
+        app/FeedbackFilter.cpp
         app/Microphone.cpp
+        app/NoiseFilter.cpp
+        app/Room.cpp
         app/Studio.cpp
         app/Takes.cpp)
     target_include_directories (app_parts PUBLIC app plugin INTERFACE $<TARGET_PROPERTY:app_parts,INCLUDE_DIRECTORIES>)
@@ -81,7 +96,7 @@ if (WIN32)
             JucePlugin_Name="TERRAWIRE AUDIO" _CRT_SECURE_NO_WARNINGS
         INTERFACE $<TARGET_PROPERTY:app_parts,COMPILE_DEFINITIONS>)
     target_link_libraries (app_parts
-        PRIVATE juce::juce_audio_utils
+        PRIVATE juce::juce_audio_utils rnnoise
         PUBLIC engine artwork deck_artwork juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
     juce_add_gui_app (TerrawireApp

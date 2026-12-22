@@ -2,39 +2,17 @@
 #include "PluginEditor.h"
 
 //======================================================================================================================
-void WaveLog::prepare (double sampleRate)
+void SoundLog::add (const float* left, const float* right, int numSamples) noexcept
 {
-    samplesPerSlice = juce::jmax (1, juce::roundToInt (sampleRate / slicesPerSecond));
-    filled = 0;
-    low = high = energy = 0.0f;
+    auto at = written.load (std::memory_order_relaxed);
+    for (int i = 0; i < numSamples; ++i) cells[at++ % capacity].store (0.5f * (left[i] + right[i]), std::memory_order_relaxed);
+    written.store (at, std::memory_order_release);
 }
 
-void WaveLog::add (const float* left, const float* right, int numSamples) noexcept
+void SoundLog::copyLatest (float* sound, int numSamples) const noexcept
 {
-    for (int i = 0; i < numSamples; ++i)
-    {
-        low  = juce::jmin (low, left[i], right[i]);
-        high = juce::jmax (high, left[i], right[i]);
-        energy += 0.5f * (left[i] * left[i] + right[i] * right[i]);
-
-        if (++filled >= samplesPerSlice)
-        {
-            const auto n = written.load (std::memory_order_relaxed);
-            auto& c = cells[n % capacity];
-            c.low.store (low, std::memory_order_relaxed);
-            c.high.store (high, std::memory_order_relaxed);
-            c.average.store (std::sqrt (energy / (float) filled), std::memory_order_relaxed);
-            written.store (n + 1, std::memory_order_release);
-            filled = 0;
-            low = high = energy = 0.0f;
-        }
-    }
-}
-
-WaveLog::Slice WaveLog::get (juce::uint32 index) const noexcept
-{
-    const auto& c = cells[index % capacity];
-    return { c.low.load (std::memory_order_relaxed), c.high.load (std::memory_order_relaxed), c.average.load (std::memory_order_relaxed) };
+    auto at = count() - (juce::uint32) numSamples;
+    for (int i = 0; i < numSamples; ++i) sound[i] = cells[at++ % capacity].load (std::memory_order_relaxed);
 }
 
 //======================================================================================================================
@@ -90,8 +68,8 @@ bool TerrawireProcessor::isBusesLayoutSupported (const BusesLayout& layout) cons
 void TerrawireProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.prepare (sampleRate);
-    inputWave.prepare (sampleRate);
-    outputWave.prepare (sampleRate);
+    inputSound.prepare (sampleRate);
+    outputSound.prepare (sampleRate);
     setLatencySamples (engine.latency());
 }
 
@@ -102,9 +80,9 @@ void TerrawireProcessor::run (juce::AudioBuffer<float>& buffer, const tw::Settin
 
     auto* left = buffer.getWritePointer (0);
     auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : left;
-    inputWave.add (left, right, buffer.getNumSamples());
+    inputSound.add (left, right, buffer.getNumSamples());
     engine.process (left, right, buffer.getNumSamples(), settings);
-    outputWave.add (left, right, buffer.getNumSamples());
+    outputSound.add (left, right, buffer.getNumSamples());
 }
 
 void TerrawireProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

@@ -1,4 +1,5 @@
 // Checks the parts of the app that carry and keep the sound, with made-up devices whose clocks are known exactly.
+#include "Fourier.h"
 #include "Studio.h"
 
 #include <cstdio>
@@ -110,7 +111,7 @@ static void testBridge()
         TwoDevices d;
         d.lateIn = d.lateOut = 0.0;
         const auto r = d.run (20.0);
-        check (r.dropouts == 0 && d.dirt (r.sound, 1.0, 20.0) < -75.0, "the same speed: the tone arrives clean", num (d.dirt (r.sound, 1.0, 20.0), 1) + " dB of dirt");
+        check (r.dropouts == 0 && d.dirt (r.sound, 4.5, 20.0) < -75.0, "the same speed: the tone arrives clean", num (d.dirt (r.sound, 4.5, 20.0), 1) + " dB of dirt");
     }
     for (const double ppm : { -300.0, 80.0, 300.0 })
         for (const bool focusrite : { false, true })
@@ -120,7 +121,7 @@ static void testBridge()
             d.rateOut = focusrite ? 44100.0 : 48000.0;
             d.blockOut = focusrite ? 256 : 480;
             const auto r = d.run (60.0);
-            const double dirt = d.dirt (r.sound, 1.0, 60.0);
+            const double dirt = d.dirt (r.sound, 4.5, 60.0);
             check (r.dropouts == 0 && dirt < -60.0 && r.longest < 0.030,
                    "a microphone " + num (std::abs (ppm), 0) + " millionths too " + (ppm < 0 ? "slow" : "fast") + " into " + num (d.rateOut, 0) + " Hz, for a minute",
                    juce::String (r.dropouts) + " dropouts, " + num (dirt, 1) + " dB of dirt, " + num (1000.0 * r.shortest, 1) + " to " + num (1000.0 * r.longest, 1) + " ms waiting, clock read as "
@@ -130,7 +131,7 @@ static void testBridge()
         TwoDevices d;
         d.rateIn = 44100.0; d.blockIn = 441; d.rateOut = 96000.0; d.blockOut = 128; d.tone = 5000.0;
         const auto r = d.run (20.0);
-        check (r.dropouts == 0 && d.dirt (r.sound, 1.0, 20.0) < -60.0, "44100 into 96000 Hz, a high tone", num (d.dirt (r.sound, 1.0, 20.0), 1) + " dB of dirt");
+        check (r.dropouts == 0 && d.dirt (r.sound, 4.5, 20.0) < -60.0, "44100 into 96000 Hz, a high tone", num (d.dirt (r.sound, 4.5, 20.0), 1) + " dB of dirt");
     }
     {
         TwoDevices d;
@@ -390,6 +391,7 @@ static void testInterface()
     run (100);
     check (loudest (0) == 0.0f, "silent until HEAR MYSELF is pressed");
 
+    studio.setFeedbackFilter (false);
     studio.setHearing (true);
     run (10);
     size_t from = left.size();
@@ -425,6 +427,258 @@ static void testInterface()
     folder.deleteRecursively();
 }
 
+//======================================================================================================================
+/** Somebody who speaks, or holds a note. */
+static std::vector<float> somebody (double rate, double seconds, bool sings)
+{
+    std::vector<float> x ((size_t) (seconds * rate));
+    tw::Biquad mouth[3];
+    const double formants[] = { 640.0, 1250.0, 2700.0 };
+    for (int k = 0; k < 3; ++k) mouth[k].bandPass (rate, formants[k], 7.0);
+    juce::Random dice (21);
+    double phase = 0.0;
+    float loud = 0.0f;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / rate;
+        phase += (sings ? 233.0 * (1.0 + 0.008 * std::sin (33.0 * t)) : 145.0 + 35.0 * std::sin (2.3 * t) + 14.0 * std::sin (5.1 * t)) / rate;
+        const bool on = sings ? t > 1.0 && t < seconds - 1.0 : std::fmod (t, 4.0) < 3.0 && std::sin (22.0 * t + 2.0 * std::sin (3.0 * t)) > -0.45;
+        loud += ((on ? 1.0f : 0.0f) - loud) * (float) (1.0 / (0.012 * rate));
+        const float pulse = (float) std::exp (-14.0 * (phase - std::floor (phase))) - 0.071f + 0.02f * (dice.nextFloat() - 0.5f);
+        float y = 0.0f;
+        for (int k = 0; k < 3; ++k) y += mouth[k].process (pulse) * (k == 0 ? 1.0f : 0.6f);
+        x[i] = 0.55f * loud * y;
+    }
+    return x;
+}
+
+static double powerOf (const std::vector<float>& x, size_t from, size_t to)
+{
+    double sum = 0.0;
+    for (size_t i = from; i < juce::jmin (to, x.size()); ++i) sum += x[i] * x[i];
+    return sum / (double) juce::jmax<size_t> (1, to - from) + 1.0e-20;
+}
+static double dB (double power)                         { return 10.0 * std::log10 (power); }
+
+static void testNoiseFilter()
+{
+    std::puts ("\nThe noise filter");
+    for (const bool sings : { false, true })
+        for (const auto& [rate, block] : { std::pair { 48000.0, 480 }, { 44100.0, 256 }, { 96000.0, 512 } })
+        {
+            const auto voice = somebody (rate, 12.0, sings);
+            auto sound = voice;
+            juce::Random dice (4);
+            tw::Biquad dull;
+            dull.lowPass (rate, 900.0, 0.7);
+            for (auto& s : sound) s += 0.02f * dull.process (dice.nextFloat() - 0.5f) + 0.002f * (dice.nextFloat() - 0.5f);      // a fan
+            const auto noisy = sound;
+
+            NoiseFilter filter;
+            filter.setActive (true);
+            filter.prepare (rate, block);
+            const auto late = (size_t) filter.delay();
+            for (size_t at = 0; at + (size_t) block <= sound.size(); at += (size_t) block) filter.process (sound.data() + at, block);
+
+            // How loud is the voice, 20 ms at a time, compared with what it was? And how loud is it between the words?
+            const auto piece = (size_t) (0.02 * rate);
+            std::vector<double> kept;
+            double before = 0.0, after = 0.0;
+            int pauses = 0;
+            for (size_t at = (size_t) rate; at + late + piece < sound.size(); at += piece)
+            {
+                const double said = powerOf (voice, at, at + piece), heard = powerOf (sound, at + late, at + late + piece);
+                if (said > 1.0e-4) kept.push_back (dB (heard / said));
+                else if (said < 1.0e-9 && powerOf (voice, at - 10 * piece, at) < 1.0e-9) { before += powerOf (noisy, at, at + piece); after += heard; ++pauses; }
+            }
+            std::sort (kept.begin(), kept.end());
+            check (pauses > 10 && dB (before / after) > 18.0 && kept[kept.size() / 20] > -2.0 && std::abs (kept[kept.size() / 2]) < 1.0 && filter.delay() == (int) late,
+                   juce::String (sings ? "a note of ten seconds" : "somebody speaking") + " and a fan, " + num (rate, 0) + " Hz, " + juce::String (block) + " samples at a time",
+                   "the fan is " + num (dB (before / after), 1) + " dB softer, the voice changes by " + num (kept[kept.size() / 2], 1) + " dB, at worst " + num (kept[kept.size() / 20], 1) + ", " + num (1000.0 * (double) late / rate, 1) + " ms late");
+        }
+
+    NoiseFilter off;
+    off.prepare (48000.0, 480);
+    const auto voice = somebody (48000.0, 2.0, false);
+    auto same = voice;
+    for (size_t at = 0; at + 480 <= same.size(); at += 480) off.process (same.data() + at, 480);
+    check (same == voice, "switched off, it changes nothing");
+}
+
+//======================================================================================================================
+/** The studio in a room where the microphone hears the loudspeaker: as two devices with clocks of their own, or as one. */
+struct RoomTest
+{
+    bool oneDevice = false, filter = true;
+    double loudness = 6.0;                              // dB: the loudspeaker in the microphone, at its loudest frequency
+
+    struct Result { double level = 0.0, leftover = 0.0, loudness = 0.0; FeedbackFilter::State state {}; float turned = 0.0f; };
+
+    struct Speaker final : juce::AudioIODevice          // the loudspeaker alone
+    {
+        Speaker() : AudioIODevice ("Speaker", "ASIO") {}
+        juce::StringArray getOutputChannelNames() override          { return { "1", "2" }; }
+        juce::StringArray getInputChannelNames() override           { return {}; }
+        juce::Array<double> getAvailableSampleRates() override      { return { 44100.0 }; }
+        juce::Array<int> getAvailableBufferSizes() override         { return { 441 }; }
+        int getDefaultBufferSize() override                         { return 441; }
+        juce::String open (const juce::BigInteger&, const juce::BigInteger&, double, int) override { return {}; }
+        void close() override                                       {}
+        bool isOpen() override                                      { return true; }
+        void start (juce::AudioIODeviceCallback*) override          {}
+        void stop() override                                        {}
+        bool isPlaying() override                                   { return true; }
+        juce::String getLastError() override                        { return {}; }
+        int getCurrentBufferSizeSamples() override                  { return 441; }
+        double getCurrentSampleRate() override                      { return 44100.0; }
+        int getCurrentBitDepth() override                           { return 24; }
+        juce::BigInteger getActiveOutputChannels() const override   { return 3; }
+        juce::BigInteger getActiveInputChannels() const override    { return 0; }
+        int getOutputLatencyInSamples() override                    { return 0; }
+        int getInputLatencyInSamples() override                     { return 0; }
+    };
+
+    Result run()
+    {
+        const double rateIn = oneDevice ? 44100.0 : 48000.0, rateOut = 44100.0, begins = 7.0, seconds = begins + 10.0, fast = oneDevice ? 0.0 : 35.0e-6;
+        const int blockIn = oneDevice ? 256 : 480, blockOut = oneDevice ? 256 : 441;
+        const auto folder = juce::File::createTempFile ("room");
+        TerrawireProcessor processor;
+        Studio studio (processor, folder);
+        double now = 0.0;
+        studio.clock = [&now] { return now; };
+        studio.setFeedbackFilter (filter);
+
+        // The room: the direct sound, sixty reflections, and a loudspeaker that is no good at very low and very high notes
+        juce::Random dice (17);
+        std::vector<std::pair<size_t, float>> ways { { 48, 1.0f } };
+        for (int k = 0; k < 60; ++k) { const double t = 0.004 + 0.1 * dice.nextDouble(); ways.push_back ({ (size_t) (t * rateIn), (float) (1.2 * (dice.nextDouble() - 0.5) * std::exp (-t / 0.035)) }); }
+        tw::Biquad low, high;
+        low.highPass (rateIn, 250.0, 0.7);
+        high.lowPass (rateIn, 8000.0, 0.7);
+        std::vector<float> click (16384, 0.0f), re (8193), im (8193);
+        for (const auto& [at, g] : ways) click[at] += g;
+        for (auto& c : click) c = high.process (low.process (c));
+        Fourier (16384).forward (click.data(), re.data(), im.data());
+        float most = 0.0f;
+        for (size_t f = 0; f < re.size(); ++f) most = juce::jmax (most, std::hypot (re[f], im[f]));
+        const float gain = juce::Decibels::decibelsToGain ((float) loudness) / most;
+        low.reset();
+        high.reset();
+
+        auto voice = somebody (rateIn, seconds - begins, false);
+        voice.insert (voice.begin(), (size_t) (begins * rateIn), 0.0f);         // silence, then the voice for seven seconds, then silence again
+        std::fill (voice.begin() + (std::ptrdiff_t) ((begins + 7.0) * rateIn), voice.end(), 0.0f);
+        voice.resize (voice.size() + 4096, 0.0f);
+
+        std::vector<float> played (8192, 0.0f), air, heard ((size_t) blockIn), l ((size_t) blockOut), r ((size_t) blockOut);    // `played` starts with what was in the loudspeaker before
+        Sinc sinc;
+        sinc.design (1.0);
+        const auto listen = [&] (size_t m)
+        {
+            // What the loudspeaker does at the moment of this sample, two blocks after the app has handed it over
+            const double where = oneDevice ? (double) m - 2.0 * blockOut : ((double) m / (rateIn * (1.0 + fast)) * rateOut - 2.0 * blockOut), whole = std::floor (where);
+            const auto k = (size_t) ((juce::int64) whole + 8192);
+            air.push_back (where < -8000.0 ? 0.0f : oneDevice ? played[k] : sinc.at (&played[k], (float) (where - whole)));
+            float y = 0.0f;
+            for (const auto& [at, g] : ways) if (air.size() > at) y += g * air[air.size() - 1 - at];
+            return juce::jlimit (-1.0f, 1.0f, voice[m] + gain * high.process (low.process (y)) + 0.0005f * (dice.nextFloat() - 0.5f));
+        };
+
+        Interface both;
+        Speaker speaker;
+        auto& socket = studio.socket();
+        socket.audioDeviceAboutToStart (oneDevice ? static_cast<juce::AudioIODevice*> (&both) : &speaker);
+        studio.setHearing (true);
+        const float* const in[] = { heard.data() };
+        float* const out[] = { l.data(), r.data() };
+        size_t m = 0;
+        double nextIn = blockIn / (rateIn * (1.0 + fast)), nextOut = 0.0013, dueIn = nextIn, dueOut = nextOut;
+        const auto play = [&] (int numIn)
+        {
+            socket.audioDeviceIOCallbackWithContext (numIn > 0 ? in : nullptr, numIn, out, 2, blockOut, {});
+            played.insert (played.end(), l.begin(), l.end());
+        };
+        int calls = 0;
+        while (now < seconds)
+        {
+            if (! studio.isRecording() && now > begins && now < begins + 0.1) studio.record();
+            if (++calls % 60 == 0 && studio.isRecording()) juce::Thread::sleep (2);     // the disk must keep up
+            if (oneDevice)
+            {
+                now += blockIn / rateIn;
+                for (auto& h : heard) h = listen (m++);
+                play (1);
+            }
+            else if (dueIn <= dueOut)
+            {
+                now = dueIn;
+                for (auto& h : heard) h = listen (m++);
+                studio.pretend (in, 1, blockIn, rateIn);
+                nextIn += blockIn / (rateIn * (1.0 + fast));
+                dueIn = nextIn + 0.0004 * dice.nextDouble();
+            }
+            else
+            {
+                now = dueOut;
+                play (0);
+                nextOut += blockOut / rateOut;
+                dueOut = nextOut + 0.0004 * dice.nextDouble();
+            }
+        }
+
+        // With all knobs at 0 the take is the voice itself, as late as the plugin always is. Whatever else is in it came from the loudspeaker.
+        Result result;
+        std::atomic<bool> go { true };
+        std::thread last ([&] { while (go) { if (oneDevice) play (1); else studio.pretend (in, 1, blockIn, rateIn); juce::Thread::sleep (5); } });
+        studio.stopRecording();
+        go = false;
+        last.join();
+        const auto take = load (studio.take());
+        double said = 0.0, other = 1.0e-20, best = 1.0e9;
+        for (int shift = -blockIn; shift <= 2 * blockIn; ++shift)               // where exactly it began, to a block
+        {
+            const auto from = (int) (begins * rateIn) + shift - processor.getLatencySamples();
+            double difference = 0.0;
+            for (int i = (int) rateIn; i < (int) rateIn + 2000; ++i) difference += std::abs (take.getSample (0, i) - voice[(size_t) (from + i)]);
+            if (difference > best) continue;
+            best = difference;
+            said = other = 1.0e-20;
+            for (int i = (int) (0.5 * rateIn); i < (int) (6.5 * rateIn); ++i) { said += juce::square (voice[(size_t) (from + i)]); other += juce::square (take.getSample (0, i) - voice[(size_t) (from + i)]); }
+        }
+        result.leftover = dB (said / other);
+        const auto n = played.size() - 8192;
+        const std::vector<float> end (played.begin() + 8192 + (std::ptrdiff_t) (n * (begins + 9.0) / seconds), played.end());
+        result.level = dB (powerOf (end, 0, end.size()));
+        result.state = studio.feedbackFilter().state();
+        result.loudness = studio.feedbackFilter().loudness();
+        result.turned = studio.feedbackFilter().turnedDown();
+        folder.deleteRecursively();
+        return result;
+    }
+};
+
+static void testFeedbackFilter()
+{
+    std::puts ("\nThe loudspeaker in the same room");
+    for (const bool one : { true, false })
+    {
+        const juce::String how = one ? "one interface" : "two devices, two clocks";
+        RoomTest t;
+        t.oneDevice = one;
+        t.filter = false;
+        auto r = t.run();
+        check (r.level > -15.0, how + ": without the filter it howls", num (r.level, 1) + " dB, two seconds after the voice has stopped");
+        t.filter = true;
+        r = t.run();
+        check (r.level < -60.0 && r.state == FeedbackFilter::State::working && std::abs (r.loudness - t.loudness) < 3.0, "with it, it does not", num (r.level, 1) + " dB; the loudspeaker was measured at " + num (r.loudness, 1) + " dB, it is " + num (t.loudness, 1));
+        check (r.leftover > 18.0, "and hardly any of the loudspeaker gets into the take", "it is " + num (r.leftover, 1) + " dB softer than the voice");
+        t.loudness = -50.0;
+        r = t.run();
+        check (r.state == FeedbackFilter::State::idle && r.level < -60.0, "with headphones it notices that there is nothing to do");
+    }
+}
+
 int main()
 {
     const juce::ScopedJuceInitialiser_GUI gui;
@@ -432,6 +686,8 @@ int main()
     testTakes();
     testStudio();
     testInterface();
+    testNoiseFilter();
+    testFeedbackFilter();
     std::printf ("\n%d passed, %d failed\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }

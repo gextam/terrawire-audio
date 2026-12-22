@@ -1,7 +1,5 @@
 #include "Studio.h"
 
-static double now() noexcept                            { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
-
 /** Leaves sound below 0.9 exactly as it is and bends what is louder, so that it never reaches 1 and cracks. */
 static void soften (float* x, int numSamples) noexcept
 {
@@ -120,7 +118,7 @@ void Studio::connect()
         if (out.isAsio()) faultOut = fault;
     }
 
-    if (! in.isAsio() && mic == nullptr) faultIn = in.exists() ? openMicrophone() : "No microphone found";
+    if (! in.isAsio() && mic == nullptr) faultIn = in.exists() ? openMicrophone() : "No mic found";
     if (! out.isAsio() && speaker.device == nullptr) faultOut = out.exists() ? openLoudspeaker() : juce::String();
 }
 
@@ -130,7 +128,7 @@ juce::String Studio::openAsio()
     asio.close();
     asioDrivers->scanForDevices();
     asio.device.reset (asioDrivers->createDevice (driver, driver));
-    if (asio.device == nullptr) return driver + " is not installed";
+    if (asio.device == nullptr) return "ASIO driver is missing";
 
     auto& d = *asio.device;
     juce::BigInteger inputs, outputs;
@@ -142,7 +140,7 @@ juce::String Studio::openAsio()
     if (inputs.isZero() && outputs.isZero() || d.open (inputs, outputs, wanted, d.getDefaultBufferSize()).isNotEmpty())
     {
         asio.close();
-        return driver + " does not answer";
+        return "ASIO device is missing";
     }
 
     if (in.isAsio()) in.name = channelName (driver, d.getInputChannelNames(), in.channel, false);
@@ -155,7 +153,7 @@ juce::String Studio::openMicrophone()
 {
     auto fresh = std::make_unique<Microphone> (in.id, static_cast<Microphone::Client&> (*this));
     if (fresh->error().isNotEmpty()) return fresh->error();
-    prepareEffects (fresh->sampleRate());
+    prepareEffects (fresh->sampleRate(), fresh->blockSize(), false);
     bridge.setInput (fresh->sampleRate(), fresh->blockSize());
     mic = std::move (fresh);
     mic->start();
@@ -173,15 +171,18 @@ juce::String Studio::openLoudspeaker()
         if (speaker.device == nullptr) continue;
 
         auto& d = *speaker.device;
-        int portion = d.getDefaultBufferSize();
+        const int usual = d.getDefaultBufferSize();
+        int portion = usual;
         for (const int size : d.getAvailableBufferSizes())
             if (size < portion && size >= 0.004 * d.getAvailableSampleRates()[0]) portion = size;
+        if (windows == quickWindows.get() && portion == usual) continue;        // no quicker, only less regular
 
         juce::BigInteger stereo;
         stereo.setRange (0, juce::jmin (2, d.getOutputChannelNames().size()), true);
         if (d.open ({}, stereo, 0.0, portion).isEmpty() && d.isOpen())
         {
             d.start (&speaker);
+            feedback.learn();                           // another loudspeaker, another way back
             return {};
         }
     }
@@ -226,16 +227,20 @@ void Studio::change (Port& which, const Port& wanted)
     wishOut = out;
 }
 
-void Studio::prepareEffects (double sampleRate)
+void Studio::prepareEffects (double sampleRate, int block, bool sameDevice)
 {
     stopRecording();                                    // a file has one sample rate
     rate = sampleRate;
+    oneDevice = sameDevice;
+    noise.prepare (sampleRate, block);
+    feedback.prepare (sampleRate, block, ! sameDevice);
     processor.setPlayConfigDetails (2, 2, sampleRate, Microphone::largestBlock);
     processor.prepareToPlay (sampleRate, Microphone::largestBlock);
     std::fill (levels.begin(), levels.end(), 0.0f);
     listeningTo = previous = 0;
     swing = 1.0f;
     silence = 0;
+    hearingNow = 0.0f;
 }
 
 //---- Watching over it ------------------------------------------------------------------------------------------------
@@ -253,8 +258,8 @@ void Studio::timerCallback()
     {
         if (in.isAsio()) stopRecording();
         asio.close();
-        if (in.isAsio()) faultIn = in.driver + " stopped";
-        if (out.isAsio()) faultOut = out.driver + " stopped";
+        if (in.isAsio()) faultIn = "ASIO device stopped";
+        if (out.isAsio()) faultOut = "ASIO device stopped";
         retryAt = time + 1000;
     }
     if (speaker.isLost())
@@ -284,6 +289,7 @@ juce::String Studio::trouble() const
     if (faultIn.isNotEmpty()) return faultIn;
     if (faultOut.isNotEmpty()) return faultOut;
     if (rate > 0.0 && silence.load() > 5.0 * rate) return "This mic is silent";
+    if (isTooLoud()) return "The mic is too loud";
     return {};
 }
 
@@ -350,22 +356,28 @@ bool Studio::play()
 void Studio::microphoneHeard (const float* const* channels, int numChannels, int numSamples)
 {
     work (channels, numChannels, numSamples);
-    bridge.push (voice.getReadPointer (0), voice.getReadPointer (1), numSamples, now());
+    bridge.push (monitor.getReadPointer (0), monitor.getReadPointer (1), numSamples, clock());
 }
 
 void Studio::pretend (const float* const* channels, int numChannels, int numSamples, double sampleRate)
 {
-    if (rate != sampleRate) prepareEffects (sampleRate);
+    if (rate != sampleRate)
+    {
+        prepareEffects (sampleRate, numSamples, false);
+        bridge.setInput (sampleRate, numSamples);
+    }
     pretending = true;
     microphoneHeard (channels, numChannels, numSamples);
 }
 
-/** Turns what the microphone delivers into the finished voice, in `voice`, and records it. */
+/** Turns what the microphone delivers into the finished voice, in `voice`, records it, and gets it ready for the loudspeaker,
+    in `monitor`. */
 void Studio::work (const float* const* channels, int numChannels, int numSamples) noexcept
 {
     // A microphone may be on either side of a stereo input: listen to the side that has something to say
     numChannels = juce::jmin (numChannels, (int) levels.size());
     const float keep = std::exp (-(float) numSamples / (0.2f * (float) rate));
+    if (listeningTo >= numChannels) { listeningTo = 0; swing = 1.0f; }
     int best = listeningTo;
     bool alive = false;
     for (int c = 0; c < numChannels; ++c)
@@ -392,6 +404,12 @@ void Studio::work (const float* const* channels, int numChannels, int numSamples
         swing = juce::jmin (1.0f, swing + 1.0f / 480.0f);
         left[i] = channels[previous][i] + swing * (left[i] - channels[previous][i]);
     }
+    int atLimit = 0;
+    for (int i = 0; i < numSamples; ++i) atLimit += std::abs (left[i]) > 0.998f ? 1 : 0;
+    if (atLimit > 3) tooLoudUntil = juce::Time::getMillisecondCounter() + 2500;
+
+    feedback.clean (left, numSamples);
+    noise.process (left, numSamples);
     juce::FloatVectorOperations::copy (right, left, numSamples);
 
     juce::AudioBuffer<float> block (voice.getArrayOfWritePointers(), 2, numSamples);
@@ -399,6 +417,19 @@ void Studio::work (const float* const* channels, int numChannels, int numSamples
     soften (left, numSamples);
     soften (right, numSamples);
     recorder.write (left, right, numSamples);
+
+    // From here to the air nothing may happen to the sound that the feedback filter does not know about
+    auto* toLeft = monitor.getWritePointer (0);
+    auto* toRight = monitor.getWritePointer (1);
+    const float goal = hearing.load() && ! player.isRunning() ? 1.0f : 0.0f, step = 1.0f / (0.01f * (float) rate);
+    for (int i = 0; i < numSamples; ++i)
+    {
+        hearingNow += juce::jlimit (-step, step, goal - hearingNow);
+        toLeft[i] = hearingNow * left[i];
+        toRight[i] = hearingNow * right[i];
+    }
+    const bool ready = (oneDevice || bridge.isSteady()) && ! player.isRunning();
+    feedback.send (toLeft, toRight, numSamples, { ready ? (oneDevice ? numSamples : bridge.least()) : 0, oneDevice ? 0.0 : bridge.extra() });
 }
 
 // The loudspeaker's thread
@@ -406,16 +437,12 @@ void Studio::speak (float* const* channels, int numChannels, int numSamples) noe
 {
     auto* left = heard.getWritePointer (0);
     auto* right = heard.getWritePointer (1);
-    const float goal = hearing.load() && ! player.isRunning() ? 1.0f : 0.0f, step = 1.0f / (0.01f * (float) speakerRate);
-    for (int i = 0; i < numSamples; ++i)
+    if (player.isRunning())
     {
-        hearingNow += juce::jlimit (-step, step, goal - hearingNow);
-        left[i] *= hearingNow;
-        right[i] *= hearingNow;
+        player.add (left, right, numSamples);
+        soften (left, numSamples);
+        soften (right, numSamples);
     }
-    player.add (left, right, numSamples);
-    soften (left, numSamples);
-    soften (right, numSamples);
 
     if (numChannels == 1)
         for (int i = 0; i < numSamples; ++i) channels[0][i] = 0.5f * (left[i] + right[i]);
@@ -447,7 +474,7 @@ void Studio::Device::audioDeviceAboutToStart (juce::AudioIODevice* d)
     const int block = d->getCurrentBufferSizeSamples();
     if (! d->getActiveInputChannels().isZero())
     {
-        studio.prepareEffects (newRate);
+        studio.prepareEffects (newRate, block, ! d->getActiveOutputChannels().isZero());
         studio.bridge.setInput (newRate, block);
     }
     if (! d->getActiveOutputChannels().isZero())
@@ -469,10 +496,10 @@ void Studio::Device::audioDeviceIOCallbackWithContext (const float* const* input
         {
             const float* const part[] = { inputs[0] + done };
             studio.work (part, 1, n);
-            if (numOut == 0) studio.bridge.push (studio.voice.getReadPointer (0), studio.voice.getReadPointer (1), n, now());
-            else for (int c = 0; c < 2; ++c) studio.heard.copyFrom (c, 0, studio.voice, c, 0, n);
+            if (numOut == 0) studio.bridge.push (studio.monitor.getReadPointer (0), studio.monitor.getReadPointer (1), n, studio.clock());
+            else for (int c = 0; c < 2; ++c) studio.heard.copyFrom (c, 0, studio.monitor, c, 0, n);
         }
-        else studio.bridge.pull (studio.heard.getWritePointer (0), studio.heard.getWritePointer (1), n, now());
+        else studio.bridge.pull (studio.heard.getWritePointer (0), studio.heard.getWritePointer (1), n, studio.clock());
 
         if (numOut > 0)
         {

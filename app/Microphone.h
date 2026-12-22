@@ -2,6 +2,9 @@
 //
 // The framework can do this too, but it keeps only 20 ms in hand: if the computer is busy for longer, sound is lost for good.
 // This keeps half a second, which costs no delay, so that a recording has no holes in it.
+//
+// Windows and the makers of laptops like to clean up what the microphone hears. That is meant for calls: it takes a sung note
+// for noise and chops it up. So this asks for the untouched sound wherever it can be had. The app has filters of its own.
 #pragma once
 
 #include <juce_core/juce_core.h>
@@ -33,13 +36,14 @@ public:
 
     double sampleRate() const noexcept                  { return rate; }
     int blockSize() const noexcept                      { return block; }
+    bool isUntouched() const noexcept                   { return untouched; }
 
     void start();
 
     /** True once the microphone has gone away, for instance because it was unplugged. */
     bool isLost() const noexcept                        { return lost.load(); }
 
-    /** How often Windows says that sound was lost. */
+    /** How often Windows says that sound was lost. Silence takes its place, so that everything after it stays in time. */
     int gaps() const noexcept                           { return numGaps.load(); }
 
 private:
@@ -51,6 +55,7 @@ private:
     Client& client;
     double rate = 0.0;
     int block = 0;
+    bool untouched = false;
     long failure = 0;                                   // written before `opened` is signalled
     std::atomic<bool> lost { false };
     std::atomic<int> numGaps { 0 };

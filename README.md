@@ -2,10 +2,11 @@
 
 **The only voice plugin you will ever need.**
 
-![The front panel: live input and output waveforms, key and scale, and five knobs for autotune, voice changer, robot, reverb and glitch](docs/terrawire-audio.jpg)
+![The front panel: a spectrum analyzer each for the input and the output, key and scale, and five knobs for autotune, voice changer, robot, reverb and glitch](docs/terrawire-audio.jpg)
 
 A real-time voice effect for Windows. Speak or sing into a microphone and it comes out tuned, deeper, higher, robotic,
-spacious or broken to pieces, while you watch both waveforms. It comes in two forms with the same sound:
+spacious or broken to pieces, while two spectrum analyzers show what goes in and what comes out. It comes in two forms with the
+same sound:
 
 - **the app**, which needs nothing else: choose a microphone, press RECORD, and get a WAV file;
 - **the plugin**, a VST3 for Ableton Live and other music software.
@@ -14,28 +15,45 @@ spacious or broken to pieces, while you watch both waveforms. It comes in two fo
 
 ## The app
 
-![The app: the same front panel, with a recording deck under it that has buttons for record, play, hear myself and files, a display, and lists for the microphone and the speaker](docs/terrawire-app.jpg)
+![The app: the same front panel, with a recording deck under it that has buttons for record, play, noise filter, feedback filter, hear myself and files, a display, and lists for the microphone and the speaker](docs/terrawire-app.jpg)
 
 1. Download the App zip from the link above, unpack it and start `TERRAWIRE AUDIO.exe`. There is nothing to install. The
    program is not signed, so Windows may warn you the first time: choose **More info > Run anyway**.
 2. Choose your **microphone** and **speaker** at the bottom right. If your audio interface has an ASIO driver, pick that: it
    has the shortest delay.
-3. Turn the knobs while you speak. Put on headphones and press **HEAR MYSELF** to listen to the result live. Without
-   headphones the speakers will howl.
+3. Turn the knobs while you speak, and press **HEAR MYSELF** to listen to the result live. Headphones are best. With speakers,
+   leave **FEEDBACK FILTER** on and be quiet for the few seconds that the display says **LEARNING**.
 4. Press **RECORD**, or the **R** key, and press it again to stop. **PLAY**, or the space bar, plays the take.
 5. **Drag the take** from the display straight into a track of your music program, or press **FILES** to see it in its folder.
 
 Takes are 24-bit stereo WAV files, called *Take 001*, *Take 002* and so on, in the folder `TERRAWIRE AUDIO` inside your
 *Music* folder. The effects are already in them.
 
+### The two filters
+
+Both work on the microphone before the effects do.
+
+- **NOISE FILTER** takes out fans, hiss, hum and typing. It leaves long notes alone, which filters made for calls chop up. Other
+  voices in the room stay. It adds 20 to 33 ms to what you hear of yourself, nothing you would notice in a recording.
+- **FEEDBACK FILTER** keeps the speakers from howling while you hear yourself. When you press HEAR MYSELF, a soft hiss of two
+  or three seconds tells it what your room makes of the speakers' sound, and from then on it takes that sound out of the
+  microphone. If the microphone hears no speakers, because you wear headphones, it does nothing. Should a whistle start all the
+  same, it turns the speakers down at once.
+
+The feedback filter gives you room to turn the speakers up, not without limit. When you move the microphone or change the volume
+a lot, press HEAR MYSELF off and on again so that it learns the room afresh. Only headphones rule out feedback altogether.
+
 | The display says | What to do |
 | --- | --- |
-| **Windows blocks the mic** | Open *Settings > Privacy & security > Microphone* and let desktop apps use it. |
+| **LEARNING: Quiet please** | The feedback filter is getting to know the room. Wait until it is done. |
+| **WHISTLE: Turn it down** | The speakers are too loud for the feedback filter, or too close to the microphone. |
+| **The mic is too loud** | The sound breaks up. Move back a little, or lower the input volume under *Settings > System > Sound*. |
+| **Mic blocked by Windows** | Open *Settings > Privacy & security > Microphone* and let desktop apps use it. |
 | **This mic is silent** | It sends nothing at all. Check for a mute key, or choose another microphone. |
 | **The mic is unplugged** | Plug it back in: the app picks it up by itself. A take that was running has been saved. |
-| **Another program uses it** | Close the program that has taken the microphone for itself. |
-| **... does not answer** | That ASIO driver has no device connected. Choose another. |
-| **Take 001, 2 gaps** | Sound was lost while recording. Close other busy programs and try again. |
+| **Another app uses it** | Close the program that has taken the microphone for itself. |
+| **ASIO device is missing** | Its driver does not answer: nothing is connected to it, or another program has taken it. Choose another. |
+| **001, 2 gaps** | Sound was lost while recording. Close other busy programs and try again. |
 
 ## The controls
 
@@ -79,7 +97,7 @@ so you can change your mind later.
 
 | What happens | What to do |
 | --- | --- |
-| INPUT stays flat | Your microphone is not reaching the plugin. Check *Audio From*, *Monitor* and the input settings of your audio interface. |
+| INPUT stays dark | Your microphone is not reaching the plugin. Check *Audio From*, *Monitor* and the input settings of your audio interface. |
 | You hear yourself late | The plugin adds 11.6 ms. The rest comes from the audio driver: use your interface's **ASIO** driver with a buffer of 128 or 256 samples. |
 | The recording is choppy | Usually the microphone and the speakers are two separate devices. Use one audio interface for both, or set your software to the sample rate the microphone runs at in Windows. |
 | Autotune picks the wrong notes | Set *Key* and *Scale* to match the song. |
@@ -101,9 +119,10 @@ licenses that format.
 
 | Folder | Contents |
 | --- | --- |
-| `engine/` | The sound, in plain C++17 with no framework |
+| `engine/` | The sound and its analysis, in plain C++17 with no framework |
 | `plugin/` | The JUCE plugin and its window |
-| `app/` | The app: microphone, speaker, recording, and the deck under the front panel |
+| `app/` | The app: microphone, filters, speaker, recording, and the deck under the front panel |
+| `third_party/` | [RNNoise](https://github.com/xiph/rnnoise), which tells voice from noise |
 | `skin/` | The Blender scripts that model and render the front panel, the deck and the icon |
 | `tests/` | Checks of the sound, the app and the finished plugins, plus tools to run a WAV file through the engine |
 | `vst2/` | The VST 2.4 interface, written for this project from its published layout |
@@ -115,15 +134,26 @@ licenses that format.
   are played back closer together or further apart, and faster or slower.
 - **The robot** is a 28-band vocoder driven by a pulse train that shares the voice's pitch.
 - **The reverb** is a network of 16 delays that feed each other.
+- **The analyzers** sort the sound into 15 bands from 37 Hz to 20 kHz. Each row is 4 dB, and high notes get a small lift because
+  every voice is softer there.
 - **The app** runs at the pace of the microphone and keeps half a second in hand, so a recording has no holes in it. A speaker
   on another device has its own clock; what you hear is stretched by a few millionths to match, and the recording is not
-  touched.
+  touched. It asks Windows for the untouched sound of the microphone, without the noise suppression meant for calls.
+- **The noise filter** combines RNNoise, a small neural network trained on speech, with a second opinion that recognises long
+  notes.
+- **The feedback filter** knows what it sends to the speakers. It divides what comes back by that, frequency by frequency, which
+  gives the room's own sound, and then subtracts the speakers from the microphone. It also follows the drift between the
+  clocks of two devices to a fraction of a sample, because half a sample too late would already spoil the result.
 
 ## Tested with
 
 The app has been used on Windows 11 with a laptop's own microphone and with a Focusrite Scarlett 6i6, through Windows and
-through ASIO, and takes have been dragged from it into Ableton Live 9.5. The VST2 has been used in Live 9.5. The VST3 passes the same automatic tests in a plugin host, but has not been
-tried in a DAW yet: reports are welcome under [Issues](https://github.com/gextam/terrawire-audio/issues).
+through ASIO, and takes have been dragged from it into Ableton Live 9.5. The noise filter has been tried on that laptop's
+microphone and on recordings of real singing. The feedback filter has been tried in simulated rooms and, in real time, on a
+virtual loudspeaker, but not yet with real loudspeakers in a real room: turn them up slowly the first time. The VST2 has been
+used in Live 9.5, before it got its spectrum analyzers. The VST3 passes the same automatic tests in a plugin host, but has not
+been tried in a DAW yet. Reports are welcome under
+[Issues](https://github.com/gextam/terrawire-audio/issues).
 
 ## Licence
 

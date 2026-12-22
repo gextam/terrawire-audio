@@ -73,6 +73,8 @@ public:
 
         juce::MemoryBlock knobs;
         if (knobs.fromBase64Encoding (settings->getValue ("knobs"))) front->processor.setStateInformation (knobs.getData(), (int) knobs.getSize());
+        front->studio.setNoiseFilter (settings->getBoolValue ("noise filter", true));
+        front->studio.setFeedbackFilter (settings->getBoolValue ("feedback filter", true));
         front->studio.setHearing (settings->getBoolValue ("hearing", false));
         front->deck.onChange = [this] { save(); };
 
@@ -109,6 +111,8 @@ private:
         juce::MemoryBlock knobs;
         front->processor.getStateInformation (knobs);
         settings->setValue ("knobs", knobs.toBase64Encoding());
+        settings->setValue ("noise filter", front->studio.hasNoiseFilter());
+        settings->setValue ("feedback filter", front->studio.hasFeedbackFilter());
         settings->setValue ("hearing", front->studio.isHearing());
         settings->setValue ("window", getWindowStateAsString());
         if (const auto& p = front->studio.wantedMicrophone(); p.exists()) settings->setValue ("microphone", p.toXml ("PORT").get());
