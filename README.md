@@ -5,9 +5,10 @@
 ![The front panel: a spectrum analyzer each for the input and the output, key and scale, and five knobs for autotune, voice changer, robot, reverb and glitch](docs/terrawire-audio.jpg)
 
 A real-time voice effect for Windows. Speak or sing into a microphone and it comes out tuned, deeper, higher, robotic,
-spacious or broken to pieces, while two spectrum analyzers show what goes in and what comes out. It comes in two forms with the
+spacious or broken to pieces, while two spectrum analyzers show what goes in and what comes out. It comes in three forms with the
 same sound:
 
+- **in the browser**, to try it right away: [cocojs.com/terrawire](https://cocojs.com/terrawire/);
 - **the app**, which needs nothing else: choose a microphone, press RECORD, and get a WAV file;
 - **the plugin**, a VST3 for Ableton Live and other music software.
 
@@ -117,11 +118,29 @@ This runs the tests and puts everything in `release`: the app (`.exe`), the VST3
 for Live 9. Copy the DLL to the VST folder set in Live's preferences. The VST2 is not offered as a download because Steinberg no longer
 licenses that format.
 
+### The browser version
+
+![The browser version: the same front panel and deck, with a button to download the take](docs/terrawire-web.jpg)
+
+`web\build.bat` makes the app as a web page: the same front panel, knobs, noise filter and recording, without the feedback filter
+and without ASIO. It needs [Emscripten](https://emscripten.org) 4 or newer; set `EMSDK` to its folder. The page is then in
+`release\web`, and any web server can hand it out as it is. Browsers give the microphone only to pages with an `https` address, or
+from your own computer. To try it out:
+
+```bat
+cd release\web
+python -m http.server 8080
+```
+
+Then open `http://localhost:8080`. Everything happens inside the page: no sound is sent anywhere. The same page is online at
+[cocojs.com/terrawire](https://cocojs.com/terrawire/).
+
 | Folder | Contents |
 | --- | --- |
 | `engine/` | The sound and its analysis, in plain C++17 with no framework |
 | `plugin/` | The JUCE plugin and its window |
 | `app/` | The app: microphone, filters, speaker, recording, and the deck under the front panel |
+| `web/` | The browser version: the page, and the few lines of C++ that join the parts of the app for it |
 | `third_party/` | [RNNoise](https://github.com/xiph/rnnoise), which tells voice from noise |
 | `skin/` | The Blender scripts that model and render the front panel, the deck and the icon |
 | `tests/` | Checks of the sound, the app and the finished plugins, plus tools to run a WAV file through the engine |
@@ -144,6 +163,9 @@ licenses that format.
 - **The feedback filter** knows what it sends to the speakers. It divides what comes back by that, frequency by frequency, which
   gives the room's own sound, and then subtracts the speakers from the microphone. It also follows the drift between the
   clocks of two devices to a fraction of a sample, because half a sample too late would already spoil the result.
+- **The browser version** is the same C++, compiled to WebAssembly. Web pages usually let the speaker set the pace and lose a
+  little sound whenever the clocks of the two devices have drifted apart. This one works in a thread of its own, at the pace of the
+  microphone, like the app: a take holds every sample, even while the page itself is stuck.
 
 ## Tested with
 
@@ -152,7 +174,8 @@ through ASIO, and takes have been dragged from it into Ableton Live 9.5. The noi
 microphone and on recordings of real singing. The feedback filter has been tried in simulated rooms and, in real time, on a
 virtual loudspeaker, but not yet with real loudspeakers in a real room: turn them up slowly the first time. The VST2 has been
 used in Live 9.5, before it got its spectrum analyzers. The VST3 passes the same automatic tests in a plugin host, but has not
-been tried in a DAW yet. Reports are welcome under
+been tried in a DAW yet. The browser version has been tested in Chrome 151 and Edge 159 on Windows 11, but not in Firefox, in Safari or
+on a phone. Hearing yourself there comes about a tenth of a second late. Reports are welcome under
 [Issues](https://github.com/gextam/terrawire-audio/issues).
 
 ## Licence

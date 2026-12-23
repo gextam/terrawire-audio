@@ -1,0 +1,57 @@
+/* A dark room around the device. The device is as large as the window allows; everything on it is placed in per cent. */
+
+@font-face { font-family: 'National Park'; font-weight: 700; src: url('NationalPark-Bold.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'National Park'; font-weight: 400; src: url('NationalPark-Regular.ttf') format('truetype'); font-display: swap; }
+
+:root { color-scheme: dark; --unit: clamp(0.62px, min(calc((100vw - 32px) / 900), calc((100svh - 88px) / 600)), 1.8px); --light: #92ffc4; }
+
+* { box-sizing: border-box; }
+html { background: #131416; }
+body { margin: 0; min-height: 100svh; color: #b9bcc3; font: 400 1.0625rem/1.55 'National Park', system-ui, sans-serif; background: radial-gradient(120% 90svh at 50% 0, #2a2c31 0, #191a1d 55%, #131416 100%) no-repeat; }
+
+main { display: flex; flex-direction: column; align-items: center; padding: 32px 16px 48px; }
+
+/* ---- The device ---- */
+#device { position: relative; flex: none; width: calc(900 * var(--unit)); aspect-ratio: 900 / 600; background: #000; border-radius: calc(5 * var(--unit)); box-shadow: 0 calc(18 * var(--unit)) calc(46 * var(--unit)) rgb(0 0 0 / 0.55); user-select: none; -webkit-user-select: none; }
+#device > img { position: absolute; left: 0; width: 100%; height: 79%; pointer-events: none; }
+#device > img + img { top: 79%; height: 21%; }
+#device > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+#device > :is(div, button) { position: absolute; }
+#device button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#device .lamp { border-radius: 50%; }
+#device .lamp[aria-disabled=true] { cursor: default; }
+#device .knob { cursor: ns-resize; touch-action: none; border-radius: calc(57 * var(--unit)) calc(57 * var(--unit)) calc(8 * var(--unit)) calc(8 * var(--unit)); }
+#device :focus { outline: none; }
+#device :focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+
+/* ---- What opens over it ---- */
+.menu, .tip { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; overflow: hidden; background: #060607; }
+.menu { box-shadow: 0 10px 30px rgb(0 0 0 / 0.6); }
+.menu:focus { outline: none; }
+.menu > canvas { display: block; width: 100%; height: 100%; }
+.menu > div { position: absolute; left: 0; width: 100%; cursor: pointer; }
+.tip { pointer-events: none; }
+
+/* ---- Below it ---- */
+#guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; width: min(100%, 60rem); margin-top: 56px; }
+h2 { margin: 0 0 6px; color: #fff; font-size: 1.1875rem; font-weight: 700; letter-spacing: 0.01em; }
+p { margin: 0; text-wrap: pretty; }
+#privacy { margin-top: 44px; color: var(--light); text-align: center; }
+footer { width: min(100%, 60rem); margin-top: 44px; padding-top: 20px; border-top: 1px solid #33353b; font-size: 0.9375rem; color: #94979f; }
+footer p + p { margin-top: 4px; }
+a { color: #e6e8ec; text-underline-offset: 3px; text-decoration-color: #6d7078; }
+a:hover { text-decoration-color: currentColor; }
+a:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; border-radius: 2px; }
+.stop { margin-top: 24px; color: #fff; }
+
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* On a phone the device is wider than the screen: it can be pushed sideways */
+@media (max-width: 590px)
+{
+    main { align-items: flex-start; }
+    #device { margin-inline: auto; }
+    body { overflow-x: auto; }
+}
+@media (max-width: 760px) { #guide { grid-template-columns: 1fr; gap: 24px; margin-top: 40px; } }

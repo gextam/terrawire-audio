@@ -16,22 +16,6 @@ DISPLAY = (192, 19, 162, 76)
 MIC, SPEAKER = (628, 27, 234, 26), (628, 76, 234, 26)
 
 
-def lens(name, colour):
-    return plain(name, colour, 0.0, 0.16, 1.0, 0.5)
-
-
-def button(x, y, r, material):
-    R = r / 100
-    lathe("button", x, y, [
-        (POLISHED, [(R + 0.012, 0.030), (R + 0.016, 0.066), (R + 0.026, 0.074), (R + 0.036, 0.074)]),
-        (TURNED, [(R + 0.036, 0.074), (R + 0.062, 0.070)]),
-        (POLISHED, [(R + 0.062, 0.070), (R + 0.074, 0.060), (R + 0.080, 0.040), (R + 0.082, 0.0)]),
-    ], segments=256)
-    lathe("gap", x, y, [(HOLE, [(0.0005, 0.012), (R + 0.014, 0.012)])], segments=128)
-    dome = [(max(0.0005, R * k / 12), 0.052 + 0.045 * math.sqrt(max(0.0, 1 - (k / 12.6) ** 2))) for k in range(13)]
-    lathe("lens", x, y, [(material, dome + [(R + 0.002, 0.050), (R + 0.002, 0.012)])], segments=256)
-
-
 plate_size(W, H, below=(474 + H) / 2)
 panel([(DISPLAY, 5, 0.075), (MIC, 4, 0.055), (SPEAKER, 4, 0.055)])
 screws()

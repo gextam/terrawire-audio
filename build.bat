@@ -7,7 +7,7 @@ rem
 rem Needs Visual Studio 2019 or newer with C++, CMake 3.22 or newer, and JUCE 8 in a JUCE folder next to this file:
 rem   git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git
 rem To use other places, set these before running it or in a file called build.local.bat:
-rem   JUCE_DIR, CMAKE_EXE, TERRAWIRE_BUILD (build files), VST2_DIR (your DAW's VST2 folder)
+rem   JUCE_DIR, CMAKE_EXE, TERRAWIRE_BUILD (build files), VST2_DIR (your DAW's VST2 folder), VS (a certain Visual Studio, not the newest)
 setlocal
 set "ROOT=%~dp0"
 if exist "%ROOT%build.local.bat" call "%ROOT%build.local.bat"
@@ -16,8 +16,7 @@ if "%CMAKE_EXE%"=="" set "CMAKE_EXE=cmake"
 if "%TERRAWIRE_BUILD%"=="" set "TERRAWIRE_BUILD=%ROOT%build"
 if not exist "%JUCE_DIR%\CMakeLists.txt" (echo JUCE not found at "%JUCE_DIR%". See the top of this file. & exit /b 1)
 
-set "VS="
-for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+if "%VS%"=="" for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
 if "%VS%"=="" (echo Visual Studio with C++ not found. & exit /b 1)
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 

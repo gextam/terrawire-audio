@@ -150,7 +150,7 @@ void FeedbackFilter::clean (float* sound, int numSamples) noexcept
         }
         if (m.phase == Phase::working || m.phase == Phase::idle)
         {
-            m.guard.listen (m.rest.data());
+            m.guard.listen (m.rest.data(), m.phase == Phase::working);
             turn = m.guard.turn();
 
             // Perhaps the sound has skipped somewhere on its way, and the room is still right, only not in time
@@ -202,6 +202,10 @@ void FeedbackFilter::send (float* left, float* right, int numSamples, const Way&
         return;
     }
     m.moves.write (m.now, numSamples, way.extra);
+
+    float strength = 0.0f;
+    for (int i = 0; i < numSamples; ++i) strength += 0.25f * (left[i] + right[i]) * (left[i] + right[i]);
+    m.guard.weigh (strength / (float) numSamples, numSamples / m.rate);
 
     // Wait for a moment of silence, but not for ever
     const auto time = [&m] (double seconds) { return (int64_t) (seconds * m.rate); };

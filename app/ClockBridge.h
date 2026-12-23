@@ -9,7 +9,9 @@
 // the sound to and fro: the feedback filter has to know the way from the loudspeaker back to the microphone exactly.
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
+#include <atomic>
+#include <cstdint>
+#include <vector>
 #include "Sinc.h"
 
 class ClockBridge
@@ -17,9 +19,11 @@ class ClockBridge
 public:
     ClockBridge();
 
-    /** Call these while the side in question is not running. Block is the number of samples it handles at a time. */
+    /** Call these while the side in question is not running. Block is the number of samples it handles at a time.
+        @param jumps  whether it may jump to the exact place during the first seconds, as the feedback filter needs it. Without,
+                      it glides there, which nobody can hear. */
     void setInput (double sampleRate, int block);
-    void setOutput (double sampleRate, int block);
+    void setOutput (double sampleRate, int block, bool jumps = true);
 
     /** The microphone's side. `now` is the time in seconds, on the same clock as for pull(). */
     void push (const float* left, const float* right, int numSamples, double now) noexcept;
@@ -52,11 +56,11 @@ private:
     void configure();
     void render (double from, float* left, float* right, int numSamples) noexcept;
 
-    juce::AudioBuffer<float> ring { 2, size };
-    std::atomic<juce::int64> written { 0 };
+    std::vector<float> ring[2];
+    std::atomic<int64_t> written { 0 };
     std::atomic<double> writtenAt { 0.0 };              // when
 
-    juce::SpinLock setup;                               // guards everything below while a device is being changed
+    std::atomic_flag setup = ATOMIC_FLAG_INIT;          // guards everything below while a device is being changed
     Sinc sinc;
     double rateIn = 0.0, rateOut = 0.0, step = 1.0, cutoff = 0.0;
     int blockIn = 0, blockOut = 0;
@@ -65,6 +69,7 @@ private:
     double position = 0.0;                              // where the loudspeaker is, counted in the microphone's samples
     double target = 0.0, average = 0.0, nearly = 0.0, correction = 0.0;     // the distance to the microphone: wanted, measured, on the way to that
     double age = 0.0;                                   // seconds since it started
+    bool exact = true;
     int centred = 0;                                    // how often it has gone to the exact place since then
     double handed = 0.0;                                // what the loudspeaker has got so far, by the microphone's nominal clock
     float gain = 0.0f;

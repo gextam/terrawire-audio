@@ -513,16 +513,26 @@ void Guard::reset() noexcept
     pure = loudest = {};
     blocks = trial = truce = 0;
     calm = 1000.0;
+    blast = 0.0;
 }
 
-void Guard::listen (const float* sound) noexcept
+void Guard::listen (const float* sound, bool canHearLoudspeaker) noexcept
 {
+    echoes = canHearLoudspeaker;
     std::copy (ear.begin() + B, ear.end(), ear.begin());
     std::copy (sound, sound + B, ear.end() - B);
     if (++blocks % 2 == 0) look();
 }
 
-int Guard::Tone::see (int where, float strength) noexcept
+void Guard::weigh (float strength, double seconds) noexcept
+{
+    blast = strength > 0.25f ? blast + seconds : 0.0;
+    if (blast < 0.3) return;
+    strike ((float) (60.0 * seconds));
+    top = down;
+}
+
+int Guard::Tone::see (int where, float strength, float dB) noexcept
 {
     if (where == 0)
     {
@@ -530,10 +540,33 @@ int Guard::Tone::see (int where, float strength) noexcept
         return 0;
     }
     count = count > 0 && std::abs (where - line) <= 1 ? count + 1 : 1;
+    if (count == 1) sure = false;
     missed = 0;
     line = where;
     past[count % 32] = strength;
+    level[count % 32] = dB;
     return count;
+}
+
+bool Guard::Tone::isMachine (int n) const noexcept
+{
+    if (count < n) return false;
+
+    // How far from a straight line? A whistle may be growing.
+    const auto at = [&] (int k) { return level[(count + 32 - (n - 1 - k)) % 32]; };
+    const float middle = 0.5f * (float) (n - 1), spread = (float) (n * (n * n - 1)) / 12.0f;
+    float mean = 0.0f, slope = 0.0f, off = 0.0f;
+    for (int k = 0; k < n; ++k)
+    {
+        mean += at (k) / (float) n;
+        slope += at (k) * ((float) k - middle) / spread;
+    }
+    for (int k = 0; k < n; ++k)
+    {
+        const float d = at (k) - mean - slope * ((float) k - middle);
+        off += d * d / (float) n;
+    }
+    return off < 0.12f * 0.12f && slope > -0.1f;
 }
 
 /** A whistle, for sure: turns down. */
@@ -575,14 +608,31 @@ void Guard::look() noexcept
         strongest = p;
     }
 
-    calm += hop;
-    if (pure.see (alone, strongest) >= 8 && strongest > 0.6f * pure.before (7)) strike (2.0f);
+    // The top of a peak lies between two lines
+    const auto level = [this] (int f)
+    {
+        const auto dB = [this] (int k) { return 10.0f * std::log10 (power[(size_t) k] + 1.0e-20f); };
+        const float a = dB (f - 1), b = dB (f), c = dB (f + 1), bend = a - 2.0f * b + c;
+        return bend < 0.0f ? b - 0.125f * (a - c) * (a - c) / bend : b;
+    };
+    const float loud = power[(size_t) top1];            // the loudest tone of all, if it is loud: -20 dB
+    const int lone = pure.see (alone, strongest, alone > 0 ? level (alone) : 0.0f), same = loudest.see (loud > 0.01f ? top1 : 0, loud, level (top1));
 
-    // The loudest tone of all, if it is loud (-20 dB) and has been the same for a fifth of a second
-    const float loud = power[(size_t) top1];
-    const int same = loudest.see (loud > 0.01f ? top1 : 0, loud);
+    calm += hop;
     truce = std::max (0, truce - 1);
-    if (trial > 0)
+    if (lone >= 12 && pure.isMachine (12)) pure.sure = true;
+    if ((echoes ? lone >= 8 : lone > 0 && pure.sure) && strongest > 0.6f * pure.before (7)) strike (2.0f);
+
+    if (! echoes)
+    {
+        if (trial > 0) { down = std::min (top, down + 6.0f); trial = 0; }
+        if (truce == 0 && loudest.isMachine (20))
+        {
+            strike (6.0f);
+            truce = 18;                                 // time for it to come back through the air
+        }
+    }
+    else if (trial > 0)
     {
         if (++trial <= 18) {}                           // give it time to come back through the air
         else
@@ -594,7 +644,7 @@ void Guard::look() noexcept
             trial = 0;
         }
     }
-    else if (truce == 0 && same >= 20 && calm > 0.3)
+    else if (truce == 0 && same >= 20 && calm > 0.3)    // the same for a fifth of a second
     {
         bool steady = true;
         for (int k = 1; k < 20; ++k) steady = steady && loudest.before (k) < 1.6f * loud && loudest.before (k) > 0.6f * loud;

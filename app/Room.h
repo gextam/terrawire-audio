@@ -161,17 +161,26 @@ private:
 //======================================================================================================================
 /** Listens for a whistle and says how far to turn the loudspeaker down.
 
-    A whistle is one frequency that stays, stands alone, has no overtones and does not die away. When it is so loud that
-    something overdrives, it does have overtones, and could be a long note as well. Then the guard turns down a little to see:
-    a whistle gets softer with the loudspeaker, a voice does not. */
+    Where the microphone hears the loudspeaker, a whistle is one frequency that stays, stands alone, has no overtones and does
+    not die away. When it is so loud that something overdrives, it does have overtones, and could be a long note as well. Then
+    the guard turns down a little to see: a whistle gets softer with the loudspeaker, a voice does not.
+
+    With headphones, or when nobody knows, long notes are most likely sung. Then a whistle must be as steady as only a machine
+    is: its loudness stays within a tenth of a dB of a straight line, while singers waver by about one dB.
+
+    And a howl that drowns everything has no pitch any more. But no voice is as loud as can be for a third of a second. */
 class Guard
 {
 public:
     void prepare (double rate, int blockSize);
     void reset() noexcept;
 
-    /** B samples of the microphone, after the loudspeaker was taken out. */
-    void listen (const float* sound) noexcept;
+    /** B samples of the microphone, after the loudspeaker was taken out.
+        @param echoes  whether the microphone is known to hear the loudspeaker */
+    void listen (const float* sound, bool echoes) noexcept;
+
+    /** How loud the voice for the loudspeaker is, before it was turned down: the mean square over so many seconds. */
+    void weigh (float power, double seconds) noexcept;
 
     /** How far to turn down, in dB: 0 or less. */
     float turn() const noexcept                         { return down; }
@@ -185,16 +194,22 @@ private:
 
     int B = 0, size = 0, blocks = 0;
     double width = 0.0, hop = 0.0, calm = 0.0;          // Hz, seconds, seconds since the last whistle
+    double blast = 0.0;                                 // for how many seconds it has been as loud as can be
+    bool echoes = false;
     float down = 0.0f, top = 0.0f, events = 0.0f;
 
     struct Tone
     {
         /** Another look at it: how loud, and where. Returns for how many looks it has been the same. */
-        int see (int where, float power) noexcept;
+        int see (int where, float power, float dB) noexcept;
         float before (int looks) const noexcept         { return past[(count + 32 - looks) % 32]; }
 
+        /** Whether it has been as steady as a machine for the last n looks, at most 32, and is not dying away. */
+        bool isMachine (int n) const noexcept;
+
         int line = 0, count = 0, missed = 0;
-        float past[32] {};
+        bool sure = false;                              // that this one is a whistle
+        float past[32] {}, level[32] {};                // power, and the same at the very top of the peak in dB
     };
     Tone pure, loudest;
     int trial = 0, truce = 0;                           // looks since turning down to see, looks before doing that again

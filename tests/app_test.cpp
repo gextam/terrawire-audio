@@ -1,5 +1,6 @@
 // Checks the parts of the app that carry and keep the sound, with made-up devices whose clocks are known exactly.
 #include "Fourier.h"
+#include "Room.h"
 #include "Studio.h"
 
 #include <cstdio>
@@ -679,6 +680,47 @@ static void testFeedbackFilter()
     }
 }
 
+/** What the guard does about a sound it hears while nobody knows whether the microphone hears the loudspeaker. */
+static void testGuard()
+{
+    std::puts ("\nThe guard against whistles, with headphones on");
+    constexpr double rate = 48000.0;
+    constexpr int B = 256;
+    const auto turned = [&] (const std::vector<float>& x, double until)
+    {
+        room::Guard guard;
+        guard.prepare (rate, B);
+        for (int at = 0; at + B <= juce::jmin ((int) x.size(), (int) (until * rate)); at += B)
+        {
+            double power = 0.0;
+            for (int i = 0; i < B; ++i) power += x[(size_t) (at + i)] * x[(size_t) (at + i)];
+            guard.listen (x.data() + at, false);
+            guard.weigh ((float) (power / B), B / rate);
+        }
+        return -guard.turn();
+    };
+
+    for (const float loud : { 1.0f, 2.5f })
+    {
+        auto voice = somebody (rate, 12.0, true);
+        for (auto& v : voice) v *= loud;
+        check (turned (voice, 12.0) == 0.0f, "a note sung for ten seconds is left alone" + juce::String (loud > 1.0f ? ", very loud as well" : ""));
+    }
+
+    std::vector<float> whistle ((size_t) (2.0 * rate)), howl = whistle, blast = whistle;
+    juce::Random dice (9);
+    for (size_t i = 0; i < whistle.size(); ++i)
+    {
+        const double t = (double) i / rate, wave = std::sin (juce::MathConstants<double>::twoPi * 1730.0 * t);
+        whistle[i] = (float) (juce::jmin (0.1, 1.0e-4 * std::exp (12.0 * t)) * wave) + 0.002f * (dice.nextFloat() - 0.5f);
+        howl[i] = (float) juce::jlimit (-0.3, 0.3, wave) + 0.002f * (dice.nextFloat() - 0.5f);
+        blast[i] = juce::jlimit (-1.0f, 1.0f, 3.0f * (dice.nextFloat() - 0.5f));
+    }
+    check (turned (whistle, 0.7) > 10.0f, "a whistle that grows is turned down before it is loud", num (turned (whistle, 0.7), 0) + " dB after 0.7 s");
+    check (turned (howl, 0.5) >= 6.0f && turned (howl, 1.5) > 20.0f, "so is one with overtones", num (turned (howl, 0.5), 0) + " dB after 0.5 s, " + num (turned (howl, 1.5), 0) + " dB after 1.5 s");
+    check (turned (blast, 0.29) == 0.0f && turned (blast, 0.8) > 25.0f, "and a howl without any pitch that drowns everything", num (turned (blast, 0.8), 0) + " dB after 0.8 s");
+}
+
 int main()
 {
     const juce::ScopedJuceInitialiser_GUI gui;
@@ -688,6 +730,7 @@ int main()
     testInterface();
     testNoiseFilter();
     testFeedbackFilter();
+    testGuard();
     std::printf ("\n%d passed, %d failed\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }

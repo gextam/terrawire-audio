@@ -7,6 +7,7 @@
 | ASIO SDK headers, as included in JUCE | Audio interfaces with an ASIO driver, in the app | GPLv3 (or a licence from Steinberg) |
 | [RNNoise 0.2](https://github.com/xiph/rnnoise) | The noise filter, in the app | BSD 3-Clause, see below |
 | [National Park](https://github.com/benhoepner/National-Park) typeface | The lettering on the panel | SIL Open Font License 1.1, see [assets/NationalPark-OFL.txt](assets/NationalPark-OFL.txt) |
+| Emscripten's runtime library, musl, LLVM's libc++ and compiler-rt | The browser version | MIT, Apache 2.0 with LLVM Exceptions, see [web/THIRD-PARTY.txt](web/THIRD-PARTY.txt) |
 | HarfBuzz, SheenBidi, jpeglib, libpng, zlib, FLAC, Ogg Vorbis, as included in JUCE | Text, pictures, files | Old MIT, Apache 2.0, IJG, libpng/zlib, BSD: the texts are in the [JUCE source](https://github.com/juce-framework/JUCE/blob/8.0.15/LICENSE.md) |
 
 This software is based in part on the work of the Independent JPEG Group.
