@@ -25,6 +25,9 @@ public:
     void setActive (bool shouldWork) noexcept           { active = shouldWork; }
     bool isActive() const noexcept                      { return active.load(); }
 
+    /** How sure it is that somebody speaks or sings right now, 0 to 1. It knows that while it is off as well. */
+    float voice() const noexcept                        { return somebody; }
+
     /** How much later the sound comes out while it is on, in samples. */
     int delay() const noexcept                          { return late.load(); }
 
@@ -38,6 +41,7 @@ private:
     std::atomic<bool> active { false };
     std::atomic<int> late { 0 };
     float mix = 0.0f, step = 0.0f;                      // 0: off, 1: on
+    float somebody = 0.0f;
 
     // The network wants 44100 or 48000 Hz. Twice or four times that is brought down and up again.
     int times = 1;

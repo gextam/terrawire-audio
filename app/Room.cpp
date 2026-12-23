@@ -509,26 +509,30 @@ void Guard::prepare (double rate, int blockSize)
 void Guard::reset() noexcept
 {
     std::fill (ear.begin(), ear.end(), 0.0f);
-    down = top = events = 0.0f;
+    down = top = events = lately = 0.0f;
     pure = loudest = {};
-    blocks = trial = truce = 0;
-    calm = 1000.0;
+    blocks = trial = truce = tries = rest = 0;
+    calm = alarm = 1000.0;
     blast = 0.0;
+    full = chase = false;
 }
 
-void Guard::listen (const float* sound, bool canHearLoudspeaker) noexcept
+void Guard::listen (const float* sound, bool canHearLoudspeaker, float louder) noexcept
 {
     echoes = canHearLoudspeaker;
+    reach = louder * louder;
     std::copy (ear.begin() + B, ear.end(), ear.begin());
     std::copy (sound, sound + B, ear.end() - B);
     if (++blocks % 2 == 0) look();
 }
 
-void Guard::weigh (float strength, double seconds) noexcept
+void Guard::weigh (float strength, double seconds, bool atLimit) noexcept
 {
     blast = strength > 0.25f ? blast + seconds : 0.0;
-    if (blast < 0.3) return;
-    strike ((float) (60.0 * seconds));
+    full = atLimit && strength > 0.001f;
+    chase = chase && full;
+    if (blast < 0.3 && ! chase) return;
+    strike ((float) ((chase ? 40.0 : 60.0) * seconds));
     top = down;
 }
 
@@ -615,15 +619,53 @@ void Guard::look() noexcept
         const float a = dB (f - 1), b = dB (f), c = dB (f + 1), bend = a - 2.0f * b + c;
         return bend < 0.0f ? b - 0.125f * (a - c) * (a - c) / bend : b;
     };
-    const float loud = power[(size_t) top1];            // the loudest tone of all, if it is loud: -20 dB
-    const int lone = pure.see (alone, strongest, alone > 0 ? level (alone) : 0.0f), same = loudest.see (loud > 0.01f ? top1 : 0, loud, level (top1));
+    float all = 0.0f;
+    for (int i = 0; i < size; ++i) all += ear[(size_t) i] * ear[(size_t) i];
+    lately += 0.1f * (all - lately);
+    const float loud = power[(size_t) top1];            // the loudest tone of all, if it is loud: -20 dB at the loudspeaker
+    const int lone = pure.see (alone, strongest, alone > 0 ? level (alone) : 0.0f), same = loudest.see (loud * reach > 0.01f ? top1 : 0, loud, level (top1));
 
     calm += hop;
+    alarm += hop;
     truce = std::max (0, truce - 1);
+    rest = std::max (0, rest - 1);
     if (lone >= 12 && pure.isMachine (12)) pure.sure = true;
     if ((echoes ? lone >= 8 : lone > 0 && pure.sure) && strongest > 0.6f * pure.before (7)) strike (2.0f);
 
-    if (! echoes)
+    if (trial > 0 && wide)
+    {
+        // Give it time to come back through the air; every other time more, for loudspeakers without a cable
+        const int wait = tries % 2 == 0 ? 19 : 33, count = tries % 2 == 0 ? 14 : 28;
+        if (++trial > wait) since += all / (float) count;
+        else if (trial < 6) atTrial = std::max (atTrial, lately);               // nothing has come back so soon
+        if (trial >= wait + count)
+        {
+            trial = 0;
+            if (since < 0.4f * atTrial)
+            {
+                // It went away with the loudspeaker. Once may be chance: somebody has stopped shouting.
+                if (alarm < 5.0) strike (6.0f);
+                else { down -= 6.0f; calm = 0.3; }
+                alarm = 0.0;
+                chase = full;
+                tries = 0;
+            }
+            else
+            {
+                down = std::min (top, down + 6.0f);
+                rest = 100 << std::min (4, tries++);
+            }
+        }
+    }
+    else if (trial == 0 && rest == 0 && full && ! chase)
+    {
+        trial = 1;
+        wide = true;
+        atTrial = lately;
+        since = 0.0f;
+        down -= 6.0f;
+    }
+    else if (! echoes)
     {
         if (trial > 0) { down = std::min (top, down + 6.0f); trial = 0; }
         if (truce == 0 && loudest.isMachine (20))
@@ -651,6 +693,7 @@ void Guard::look() noexcept
         if (steady)
         {
             trial = 1;
+            wide = false;
             atTrial = loud;
             down -= 6.0f;
         }

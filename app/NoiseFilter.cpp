@@ -44,10 +44,11 @@ struct NoiseFilter::Network
         std::fill (std::begin (kept), std::end (kept), 0.0f);
         std::memset (previous, 0, sizeof (previous));
         started = false;
-        lasting = held = usual = 0.0f;
+        lasting = held = usual = apart = 0.0f;
     }
 
-    void process (const float* in, float* out) noexcept
+    /** Returns how sure it is that there is a voice, 0 to 1. */
+    float process (const float* in, float* out) noexcept
     {
         float x[frame];
         for (int i = 0; i < frame; ++i) x[i] = 32768.0f * in[i];
@@ -55,11 +56,12 @@ struct NoiseFilter::Network
         rnn_biquad (x, lowCut, x, zeros, poles, frame);
 
         kiss_fft_cpx now[lines], earlier[lines];
-        float energy[bands], energyEarlier[bands], likeness[bands], facts[NB_FEATURES], wanted[bands] {}, voice = 0.0f;
+        float energy[bands], energyEarlier[bands], likeness[bands], facts[NB_FEATURES], wanted[bands] {}, voice = 0.0f, sure = 0.0f;
         if (rnn_compute_frame_features (features, now, earlier, energy, energyEarlier, likeness, facts, x) == 0)
         {
             compute_rnn (&model, &memory, wanted, &voice, facts, 0);
             const float singer = listen (energy, likeness, voice);
+            sure = std::max (singer, voice * apart);
             for (int b = 0; b < bands; ++b)
             {
                 // The gains are for the frame before this one, so either of the two can speak up for it
@@ -70,6 +72,7 @@ struct NoiseFilter::Network
         }
         synthesise (out);
         std::memcpy (previous, now, sizeof (now));
+        return sure;
     }
 
 private:
@@ -92,6 +95,7 @@ private:
         started = true;
 
         const float clear = ramp (decibels (loud / quiet), 7.0f, 13.0f);
+        apart = ramp (decibels (loud / quiet), 0.0f, 6.0f);                     // the network takes the hum of some fans for a voice
         const float pitch = weights > 0.0f ? std::min (1.0f, std::max (0.0f, (pitched / weights - 0.1f) / 0.3f)) : 0.0f;
         const float close = usual > 0.0f ? ramp (decibels ((loud + 1.0f) / usual), -34.0f, -26.0f) : 1.0f;      // not the television next door
         lasting = 0.88f * lasting + 0.12f * clear * pitch * close;              // a click is over before this gets anywhere
@@ -138,6 +142,7 @@ private:
     kiss_fft_cpx previous[lines] {};
     float lowCut[2] {}, tail[frame] {}, gains[bands] {}, kept[bands] {}, level[bands] {}, noise[bands] {}, lasting = 0.0f, held = 0.0f;
     float usual = 0.0f;                                 // power of the voice, when it was last heard
+    float apart = 0.0f;                                 // whether there is anything but steady noise
     bool started = false;
 };
 
@@ -151,6 +156,7 @@ void NoiseFilter::prepare (double sampleRate, int block)
     network->reset();
     step = 1.0f / (0.02f * (float) sampleRate);
     mix = active.load() ? 1.0f : 0.0f;
+    somebody = 0.0f;
 
     // A low-pass filter for changing the sample rate: a windowed sinc
     const int length = times == 1 ? 0 : 32 * times + 1;
@@ -211,7 +217,7 @@ void NoiseFilter::process (float* sound, int numSamples) noexcept
 /** One frame: from `in` to `ready`. */
 void NoiseFilter::work() noexcept
 {
-    if (times == 1) network->process (in.data(), clean.data());
+    if (times == 1) somebody = network->process (in.data(), clean.data());
     else
     {
         const auto length = taps.size();
@@ -222,7 +228,7 @@ void NoiseFilter::work() noexcept
 
         const int reach = (int) length / times + 1;
         std::copy (after.end() - reach, after.end(), after.begin());
-        network->process (slow.data(), after.data() + reach);
+        somebody = network->process (slow.data(), after.data() + reach);
         for (int i = 0; i < frame * times; ++i)
         {
             float y = 0.0f;

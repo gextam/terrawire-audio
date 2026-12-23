@@ -46,6 +46,8 @@ public:
     {
         int least = 0;                                  // it takes at least so many samples; 0 while the devices are still starting
         double extra = 0.0;                             // so many more than at some other moment, as far as anybody knows
+        float louder = 1.0f, soon = 1.0f;               // the microphone's sound has been made so many times louder, or will be before long
+        bool full = false;                              // and is now about as loud as it is allowed to get
     };
 
     /** What is about to go to the loudspeaker. Changes it slightly, or replaces it with the hiss. */
@@ -54,10 +56,14 @@ public:
     //---- For the display and the tests -------------------------------------------------------------------------------
     State state() const noexcept                        { return shown.load(); }
 
+    /** Whether there may be a whistle: what the microphone hears now says nothing about the voice. */
+    bool isSuspicious() const noexcept;
+
     /** How far the loudspeaker is turned down because of a whistle, in dB: 0 or less. */
     float turnedDown() const noexcept                   { return turn.load(); }
 
-    /** How loud the loudspeaker arrives in the microphone, in dB. Above 0 it would howl without this filter. */
+    /** How loud the loudspeaker arrives in the microphone, in dB. If this and what the sound is made louder come to more than
+        0, it would howl without this filter. */
     float loudness() const noexcept                     { return loud.load(); }
 
     /** How well taking the echo away has worked in the last second: 1 is perfect, 0 useless, less than that harmful. */

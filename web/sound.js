@@ -19,6 +19,8 @@ export class Sound
     speakers = [];
     microphone = '';                                                    // the ids of the chosen ones, or nothing for the system's choice
     speaker = '';
+    gains = new Map();                                                  // how much louder the voice from each microphone has to be made, in dB, by name
+    onGain = () => {};                                                  // these have changed
     allowed = false;                                                    // to use the microphone
     asking = false;                                                     // the browser is asking for that right now
     ready = false;
@@ -120,18 +122,19 @@ export class Sound
     /** Passes the microphone's sound on to the worker. */
     async #connect (stream, track)
     {
+        const id = track.label || this.microphone, about = { id, gain: this.gains.get (id) ?? -1 };        // the system's choice may be another one by now
         if (globalThis.MediaStreamTrackProcessor)
         {
             // Five seconds may pile up before anything is lost
             const { readable } = new MediaStreamTrackProcessor ({ track, maxBufferSize: 500 });
-            this.#worker.postMessage ({ microphone: readable }, [readable]);
+            this.#worker.postMessage ({ microphone: readable, about }, [readable]);
         }
         else
         {
             const context = await this.#openContext(), { port1, port2 } = new MessageChannel();
             const source = context.createMediaStreamSource (stream), node = new AudioWorkletNode (context, 'microphone', { outputChannelCount: [1] });
             node.port.postMessage ({ port: port1 }, [port1]);
-            this.#worker.postMessage ({ port: port2, rate: context.sampleRate, channels: track.getSettings().channelCount ?? 1 }, [port2]);
+            this.#worker.postMessage ({ port: port2, about, rate: context.sampleRate, channels: track.getSettings().channelCount ?? 1 }, [port2]);
             source.connect (node).connect (context.destination);
             this.#carriesMicrophone = true;
             context.resume();
@@ -352,6 +355,12 @@ export class Sound
             this.latest = data;
             this.#asked = 0;
             if (data.samples !== this.#samples) { this.#samples = data.samples; this.#samplesAt = performance.now(); }
+            if (data.gain && ! (Math.abs (data.gain.dB - this.gains.get (data.gain.id)) < 1))
+            {
+                this.gains.delete (data.gain.id);                       // the latest comes last
+                this.gains.set (data.gain.id, data.gain.dB);
+                this.onGain();
+            }
         }
         if (data.lost && this.#stream !== null) this.#lost (this.#stream);
         if (data.take)

@@ -5,7 +5,7 @@ import { Front, keys, scales } from './front.js';
 export const sound = new Sound();
 
 //---- What is remembered ----------------------------------------------------------------------------------------------
-const store = 'terrawire audio', settings = { knobs: [0, 0, 0, 0, 0], key: 0, scale: 0, noise: true, microphone: '', speaker: '', next: 1 };
+const store = 'terrawire audio', settings = { knobs: [0, 0, 0, 0, 0], key: 0, scale: 0, noise: true, microphone: '', speaker: '', gains: [], next: 1 };
 try
 {
     const old = JSON.parse (localStorage.getItem (store)) ?? {}, whole = (x, most) => Number.isInteger (x) && x >= 0 && x < most;
@@ -14,6 +14,7 @@ try
     if (whole (old.scale, scales.length)) settings.scale = old.scale;
     if (whole (old.next, 1e6)) settings.next = Math.max (1, old.next);
     for (const name of ['microphone', 'speaker']) if (typeof old[name] === 'string') settings[name] = old[name];
+    if (Array.isArray (old.gains)) settings.gains = old.gains.filter (g => Array.isArray (g) && typeof g[0] === 'string' && g[1] >= 0 && g[1] <= 40);
     settings.noise = old.noise !== false;
 }
 catch { /* a private window remembers nothing */ }
@@ -24,7 +25,8 @@ function remember (news)
     try { localStorage.setItem (store, JSON.stringify (settings)); } catch { /* the same */ }
 }
 
-Object.assign (sound, { microphone: settings.microphone, speaker: settings.speaker, next: settings.next });
+Object.assign (sound, { microphone: settings.microphone, speaker: settings.speaker, gains: new Map (settings.gains), next: settings.next });
+sound.onGain = () => remember ({ gains: [...sound.gains].slice (-10) });
 sound.set ({ knobs: settings.knobs, key: settings.key, scale: settings.scale, noise: settings.noise });
 
 //---- The display -----------------------------------------------------------------------------------------------------

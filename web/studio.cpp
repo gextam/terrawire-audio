@@ -1,7 +1,8 @@
 // The sound of the browser version: what app/Studio.cpp does with every portion of the microphone's sound, for
 // web/worker.js to call.
 //
-//   microphone -> noise filter -> effects -> recording and loudspeaker
+//   microphone -> noise filter -> level -> effects -> recording and loudspeaker
+#include "Level.h"
 #include "NoiseFilter.h"
 #include "Room.h"
 #include "Sinc.h"
@@ -79,6 +80,7 @@ struct Studio
 
         engine.prepare (rate);
         noise.prepare (rate, step == 1.0 ? block : 1);
+        level.prepare (rate, level.worthRemembering());
         guardBlock = rate > 140000.0 ? 1024 : rate > 70000.0 ? 512 : 256;
         guard.prepare (rate, guardBlock);
         ear.clear();
@@ -108,6 +110,7 @@ struct Studio
 
         watch (left.data(), count);
         noise.process (left.data(), count);
+        level.process (left.data(), count, hearing && guard.isSuspicious() ? 0.0f : noise.voice());
 
         // Numbers that die away to almost nothing make processors crawl, and a browser cannot round them to zero. So there is
         // always a trace of noise, 180 dB down: a WAV file ends at 144.
@@ -130,7 +133,7 @@ struct Studio
 
         float loud = 0.0f;
         for (int i = 0; i < count; ++i) loud += left[(size_t) i] * left[(size_t) i];
-        if (hearing && count > 0) guard.weigh (loud / (float) count, count / rate);
+        if (hearing && count > 0) guard.weigh (loud / (float) count, count / rate, level.isFull());
 
         // What goes to the loudspeaker: turned down by the guard should it start to whistle
         const float goal = hearing ? 1.0f : 0.0f, pace = 1.0f / (0.01f * (float) rate), down = std::pow (10.0f, 0.05f * guard.turn()), ease = 1.0f / (0.004f * (float) rate);
@@ -197,7 +200,7 @@ struct Studio
         {
             ear.push_back (x[i]);
             if ((int) ear.size() < guardBlock) continue;
-            if (hearing) guard.listen (ear.data(), false);
+            if (hearing) guard.listen (ear.data(), false, tw::dbToGain (level.gain()));
             ear.clear();
         }
     }
@@ -235,6 +238,7 @@ struct Studio
     double step = 1.0, place = 0.0;
 
     NoiseFilter noise;
+    Level level;
     tw::VoiceEngine engine;
     tw::Settings settings;
     uint32_t dice = 1;
@@ -255,6 +259,11 @@ Studio studio;
 FOR_JAVASCRIPT void prepare (double sampleRate, int block)          { studio.prepare (sampleRate, block); }
 FOR_JAVASCRIPT double rate()                                        { return studio.rate; }
 FOR_JAVASCRIPT int most()                                           { return largest; }
+
+/** For every new microphone, after prepare(): how much louder it had to be made the last time, in dB, or less than 0 if nobody
+    knows. And what that should be the next time. */
+FOR_JAVASCRIPT void startWith (float dB)                            { studio.level.prepare (studio.rate, dB); }
+FOR_JAVASCRIPT float worthRemembering()                             { return studio.level.worthRemembering(); }
 
 /** Put the microphone's sound here, channel by channel, and call run(). */
 FOR_JAVASCRIPT float* input (int channel)                           { return studio.in[channel].data(); }

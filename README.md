@@ -22,8 +22,9 @@ same sound:
    program is not signed, so Windows may warn you the first time: choose **More info > Run anyway**.
 2. Choose your **microphone** and **speaker** at the bottom right. If your audio interface has an ASIO driver, pick that: it
    has the shortest delay.
-3. Turn the knobs while you speak, and press **HEAR MYSELF** to listen to the result live. Headphones are best. With speakers,
-   leave **FEEDBACK FILTER** on and be quiet for the few seconds that the display says **LEARNING**.
+3. Turn the knobs while you speak, and press **HEAR MYSELF** to listen to the result live. Headphones are best; turn them down
+   before the first time, because the app makes a quiet microphone loud. With speakers, leave **FEEDBACK FILTER** on and be quiet
+   for the few seconds that the display says **LEARNING**.
 4. Press **RECORD**, or the **R** key, and press it again to stop. **PLAY**, or the space bar, plays the take.
 5. **Drag the take** from the display straight into a track of your music program, or press **FILES** to see it in its folder.
 
@@ -43,6 +44,12 @@ Both work on the microphone before the effects do.
 
 The feedback filter gives you room to turn the speakers up, not without limit. When you move the microphone or change the volume
 a lot, press HEAR MYSELF off and on again so that it learns the room afresh. Only headphones rule out feedback altogether.
+
+### Loud enough by itself
+
+Many microphones are far too quiet. The app finds out how loud your voice is and makes it as loud as speech and music usually are
+online, by up to 40 dB. With a new microphone that takes two or three seconds of speaking; then the app remembers it for the
+next time. A fan or other noise alone is not made louder, soft parts of a song stay soft, and a shout is held back.
 
 | The display says | What to do |
 | --- | --- |
@@ -71,7 +78,7 @@ The sound passes the knobs from left to right.
 
 - **Turn a knob:** drag up or down, or use the mouse wheel. Hold **Shift** for fine steps. Double-click to go back to 0.
 - **Choose a key or scale:** click the display, or turn the mouse wheel over it.
-- With every knob at 0 the sound passes through untouched.
+- With every knob at 0 the effects change nothing.
 
 ## The plugin
 
@@ -99,6 +106,7 @@ so you can change your mind later.
 | What happens | What to do |
 | --- | --- |
 | INPUT stays dark | Your microphone is not reaching the plugin. Check *Audio From*, *Monitor* and the input settings of your audio interface. |
+| You are too quiet | The plugin leaves the volume to your music software. Turn up the gain on your audio interface, or the clip or track. |
 | You hear yourself late | The plugin adds 11.6 ms. The rest comes from the audio driver: use your interface's **ASIO** driver with a buffer of 128 or 256 samples. |
 | The recording is choppy | Usually the microphone and the speakers are two separate devices. Use one audio interface for both, or set your software to the sample rate the microphone runs at in Windows. |
 | Autotune picks the wrong notes | Set *Key* and *Scale* to match the song. |
@@ -122,10 +130,10 @@ licenses that format.
 
 ![The browser version: the same front panel and deck, with a button to download the take](docs/terrawire-web.jpg)
 
-`web\build.bat` makes the app as a web page: the same front panel, knobs, noise filter and recording, without the feedback filter
-and without ASIO. It needs [Emscripten](https://emscripten.org) 4 or newer; set `EMSDK` to its folder. The page is then in
-`release\web`, and any web server can hand it out as it is. Browsers give the microphone only to pages with an `https` address, or
-from your own computer. To try it out:
+`web\build.bat` makes the app as a web page: the same front panel, knobs, noise filter, loudness and recording, without the
+feedback filter and without ASIO. It needs [Emscripten](https://emscripten.org) 4 or newer; set `EMSDK` to its folder. The page
+is then in `release\web`, and any web server can hand it out as it is. Browsers give the microphone only to pages with an
+`https` address, or from your own computer. To try it out:
 
 ```bat
 cd release\web
@@ -160,6 +168,9 @@ Then open `http://localhost:8080`. Everything happens inside the page: no sound 
   touched. It asks Windows for the untouched sound of the microphone, without the noise suppression meant for calls.
 - **The noise filter** combines RNNoise, a small neural network trained on speech, with a second opinion that recognises long
   notes.
+- **The loudness** is measured the way broadcasters do it (ITU-R BS.1770), over the last ten seconds in which somebody spoke or
+  sang. The noise filter's network tells when that is. The voice is then made louder, never softer, until it comes to
+  about -15 LUFS, and held back where it would otherwise get within 1 dB of the limit.
 - **The feedback filter** knows what it sends to the speakers. It divides what comes back by that, frequency by frequency, which
   gives the room's own sound, and then subtracts the speakers from the microphone. It also follows the drift between the
   clocks of two devices to a fraction of a sample, because half a sample too late would already spoil the result.
@@ -171,12 +182,12 @@ Then open `http://localhost:8080`. Everything happens inside the page: no sound 
 
 The app has been used on Windows 11 with a laptop's own microphone and with a Focusrite Scarlett 6i6, through Windows and
 through ASIO, and takes have been dragged from it into Ableton Live 9.5. The noise filter has been tried on that laptop's
-microphone and on recordings of real singing. The feedback filter has been tried in simulated rooms and, in real time, on a
-virtual loudspeaker, but not yet with real loudspeakers in a real room: turn them up slowly the first time. The VST2 has been
-used in Live 9.5, before it got its spectrum analyzers. The VST3 passes the same automatic tests in a plugin host, but has not
-been tried in a DAW yet. The browser version has been tested in Chrome 151 and Edge 159 on Windows 11, but not in Firefox, in Safari or
-on a phone. Hearing yourself there comes about a tenth of a second late. Reports are welcome under
-[Issues](https://github.com/gextam/terrawire-audio/issues).
+microphone and on recordings of real singing, the automatic loudness on recordings of 72 people. The feedback filter has been
+tried in simulated rooms and, in real time, on a virtual loudspeaker, but not yet with real loudspeakers in a real room: turn
+them up slowly the first time. The VST2 has been used in Live 9.5, before it got its spectrum analyzers. The VST3 passes the
+same automatic tests in a plugin host, but has not been tried in a DAW yet. The browser version has been tested in Chrome 151
+and Edge 159 on Windows 11, but not in Firefox, in Safari or on a phone. Hearing yourself there comes about a tenth of a second
+late. Reports are welcome under [Issues](https://github.com/gextam/terrawire-audio/issues).
 
 ## Licence
 

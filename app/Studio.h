@@ -1,4 +1,4 @@
-// The app without its window: microphone -> filters -> effects -> recording and loudspeaker.
+// The app without its window: microphone -> filters -> level -> effects -> recording and loudspeaker.
 //
 // The effects run on the microphone's thread, so a recording holds every sample the microphone delivered, whatever the
 // loudspeaker is doing. The two may be different devices with different sample rates (see ClockBridge). With an audio
@@ -8,6 +8,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "ClockBridge.h"
 #include "FeedbackFilter.h"
+#include "Level.h"
 #include "Microphone.h"
 #include "NoiseFilter.h"
 #include "PluginProcessor.h"
@@ -76,6 +77,14 @@ public:
     bool hasFeedbackFilter() const noexcept             { return wantsFeedbackFilter; }
     const FeedbackFilter& feedbackFilter() const noexcept { return feedback; }
 
+    //---- How loud the voice is ---------------------------------------------------------------------------------------
+    /** How much louder the voice is made than the microphone delivers it, in dB. It finds that out by itself. */
+    float gain() const noexcept                         { return level.gain(); }
+
+    /** What it has found out about every microphone so far, for the next time. */
+    std::unique_ptr<juce::XmlElement> gains() const;
+    void setGains (const juce::XmlElement*);
+
     //---- Takes -------------------------------------------------------------------------------------------------------
     bool record();
     void stopRecording();
@@ -140,6 +149,7 @@ private:
     void change (Port& which, const Port& wanted);
     void tell (const juce::String& what);
     void prepareEffects (double sampleRate, int block, bool sameDevice);
+    void noteGain();
     int countGaps() const noexcept;
 
     void work (const float* const* channels, int numChannels, int numSamples) noexcept;
@@ -158,6 +168,7 @@ private:
     juce::AudioBuffer<float> voice { 2, Microphone::largestBlock }, monitor { 2, Microphone::largestBlock };   // for the recording, for the loudspeaker
     NoiseFilter noise;
     FeedbackFilter feedback;
+    Level level;
     bool oneDevice = false;                             // microphone and loudspeaker share a clock
     float hearingNow = 0.0f;
     std::atomic<bool> hearing { false };
@@ -178,6 +189,8 @@ private:
     // The message thread
     std::unique_ptr<juce::AudioIODeviceType> asioDrivers, quickWindows, plainWindows;
     Port in, out, wishIn, wishOut;
+    juce::String heardFrom;                             // the microphone that `level` is about
+    std::map<juce::String, float> known;                // the right gain for every microphone, in dB
     std::unique_ptr<Microphone> mic;
     Device asio { *this }, speaker { *this };
     juce::String faultIn, faultOut, note;

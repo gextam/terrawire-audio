@@ -24,7 +24,7 @@ rem RNNoise names a type of newer processors that is not used here, hence __m256
 call emcc -r %FAST% -w -D__m256i=__m128i %FIND% %NOISE%/celt_lpc.c %NOISE%/denoise.c %NOISE%/kiss_fft.c %NOISE%/nnet.c %NOISE%/nnet_default.c ^
     %NOISE%/parse_lpcnet_weights.c %NOISE%/pitch.c %NOISE%/rnn.c %NOISE%/rnnoise_data.c %NOISE%/rnnoise_tables.c -o "%TERRAWIRE_WEB_BUILD%\rnnoise.o" || goto failed
 call em++ -std=c++17 %FAST% -fno-rtti %FIND% web/studio.cpp engine/Glitch.cpp engine/PitchShifter.cpp engine/PitchTracker.cpp engine/Reverb.cpp engine/Robot.cpp ^
-    engine/VoiceEngine.cpp app/NoiseFilter.cpp app/Room.cpp "%TERRAWIRE_WEB_BUILD%\rnnoise.o" %BARE% -sINITIAL_MEMORY=32MB -o release/web/studio.wasm || goto failed
+    engine/VoiceEngine.cpp app/Level.cpp app/NoiseFilter.cpp app/Room.cpp "%TERRAWIRE_WEB_BUILD%\rnnoise.o" %BARE% -sINITIAL_MEMORY=32MB -o release/web/studio.wasm || goto failed
 call em++ -std=c++17 %FAST% -fno-rtti %FIND% web/speaker.cpp app/ClockBridge.cpp %BARE% -sINITIAL_MEMORY=4MB -o release/web/speaker.wasm || goto failed
 
 for %%f in (index.html style.css main.js front.js dots.js sound.js worker.js worklet.js engine.js deck.jpg icon.png preview.jpg .htaccess THIRD-PARTY.txt) do copy /y "web\%%f" release\web\ >nul || goto failed

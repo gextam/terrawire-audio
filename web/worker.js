@@ -9,6 +9,7 @@ let studio;
 let rate = 0, block = 0, channels = 0;                                  // what the microphone delivers
 let speaker = null, hearing = false, tail = 0;                          // the port to the loudspeaker; portions still to send
 let listening = 0;                                                      // counts the microphones, to tell the current one from old ones
+let microphone = null, fresh = false;                                   // the current one: { id, gain }; whether nothing has been heard from it yet
 let gaps = 0, loudAt = -1e9, heard = 0;
 let take = null;
 
@@ -36,6 +37,7 @@ function connect (newRate, newBlock, newChannels)
         if (take !== null) { take.rate = studio.rate(); studio.setRecording (take.ending ? 0 : 1); }    // somebody was quicker than the microphone
         speaker?.postMessage ({ rate: studio.rate(), block: Math.round (block * studio.rate() / rate) });
     }
+    if (fresh) { studio.startWith (microphone.gain); fresh = false; }
     channels = Math.min (newChannels, 8);
 }
 
@@ -200,6 +202,7 @@ function finish()
 function obey ({ data })
 {
     if (data.settings) { Object.assign (settings, data.settings); apply(); }
+    if (data.about) { microphone = data.about; fresh = true; }
     if (data.microphone) listen (data.microphone);
     if (data.port) listenTo (data.port, data.rate, data.channels);
     if (data.deaf) ++listening;
@@ -210,11 +213,12 @@ function obey ({ data })
     if (data.look)
     {
         // Two analyzers and what the display wants to know, once per picture on the screen
-        const levels = new Float32Array (30);
+        const levels = new Float32Array (30), dB = studio.worthRemembering();
         levels.set (studio.at (studio.spectrum (0), 15), 0);
         levels.set (studio.at (studio.spectrum (1), 15), 15);
         postMessage ({ levels, seconds: take?.seconds ?? 0, gaps: take !== null ? gaps - take.gapsBefore : 0, silence: studio.silence(),
-                       tooLoud: performance.now() - loudAt < 2500, turnedDown: studio.turnedDown(), rate, samples: heard }, [levels.buffer]);
+                       tooLoud: performance.now() - loudAt < 2500, turnedDown: studio.turnedDown(), rate, samples: heard,
+                       gain: microphone !== null && ! fresh && dB >= 0 ? { id: microphone.id, dB } : null }, [levels.buffer]);
     }
 }
 

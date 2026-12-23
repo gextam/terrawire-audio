@@ -76,6 +76,7 @@ public:
         front->studio.setNoiseFilter (settings->getBoolValue ("noise filter", true));
         front->studio.setFeedbackFilter (settings->getBoolValue ("feedback filter", true));
         front->studio.setHearing (settings->getBoolValue ("hearing", false));
+        front->studio.setGains (settings->getXmlValue ("gains").get());
         front->deck.onChange = [this] { save(); };
 
         if (! restoreWindowStateFromString (settings->getValue ("window")))
@@ -114,6 +115,7 @@ private:
         settings->setValue ("noise filter", front->studio.hasNoiseFilter());
         settings->setValue ("feedback filter", front->studio.hasFeedbackFilter());
         settings->setValue ("hearing", front->studio.isHearing());
+        settings->setValue ("gains", front->studio.gains().get());
         settings->setValue ("window", getWindowStateAsString());
         if (const auto& p = front->studio.wantedMicrophone(); p.exists()) settings->setValue ("microphone", p.toXml ("PORT").get());
         if (const auto& p = front->studio.wantedLoudspeaker(); p.exists()) settings->setValue ("speaker", p.toXml ("PORT").get());

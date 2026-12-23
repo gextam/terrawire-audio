@@ -234,6 +234,9 @@ void Studio::prepareEffects (double sampleRate, int block, bool sameDevice)
     oneDevice = sameDevice;
     noise.prepare (sampleRate, block);
     feedback.prepare (sampleRate, block, ! sameDevice);
+    noteGain();
+    heardFrom = in.isAsio() ? in.driver + ", " + juce::String (in.channel + 1) : in.id;
+    level.prepare (sampleRate, known.count (heardFrom) > 0 ? known[heardFrom] : -1.0f);
     processor.setPlayConfigDetails (2, 2, sampleRate, Microphone::largestBlock);
     processor.prepareToPlay (sampleRate, Microphone::largestBlock);
     std::fill (levels.begin(), levels.end(), 0.0f);
@@ -241,6 +244,34 @@ void Studio::prepareEffects (double sampleRate, int block, bool sameDevice)
     swing = 1.0f;
     silence = 0;
     hearingNow = 0.0f;
+}
+
+//---- How loud the microphones are ------------------------------------------------------------------------------------
+void Studio::noteGain()
+{
+    if (heardFrom.isNotEmpty()) known[heardFrom] = level.worthRemembering();
+}
+
+std::unique_ptr<juce::XmlElement> Studio::gains() const
+{
+    auto xml = std::make_unique<juce::XmlElement> ("GAINS");
+    auto all = known;
+    if (heardFrom.isNotEmpty()) all[heardFrom] = level.worthRemembering();
+    for (const auto& [id, dB] : all)
+    {
+        if (dB < 0.0f) continue;
+        auto* each = xml->createNewChildElement ("MICROPHONE");
+        each->setAttribute ("id", id);
+        each->setAttribute ("dB", juce::roundToInt (10.0f * dB) / 10.0);
+    }
+    return xml;
+}
+
+void Studio::setGains (const juce::XmlElement* xml)
+{
+    known.clear();
+    if (xml == nullptr) return;
+    for (const auto* each : xml->getChildIterator()) known[each->getStringAttribute ("id")] = (float) each->getDoubleAttribute ("dB");
 }
 
 //---- Watching over it ------------------------------------------------------------------------------------------------
@@ -410,6 +441,7 @@ void Studio::work (const float* const* channels, int numChannels, int numSamples
 
     feedback.clean (left, numSamples);
     noise.process (left, numSamples);
+    level.process (left, numSamples, feedback.isSuspicious() ? 0.0f : noise.voice());
     juce::FloatVectorOperations::copy (right, left, numSamples);
 
     juce::AudioBuffer<float> block (voice.getArrayOfWritePointers(), 2, numSamples);
@@ -429,7 +461,8 @@ void Studio::work (const float* const* channels, int numChannels, int numSamples
         toRight[i] = hearingNow * right[i];
     }
     const bool ready = (oneDevice || bridge.isSteady()) && ! player.isRunning();
-    feedback.send (toLeft, toRight, numSamples, { ready ? (oneDevice ? numSamples : bridge.least()) : 0, oneDevice ? 0.0 : bridge.extra() });
+    feedback.send (toLeft, toRight, numSamples, { ready ? (oneDevice ? numSamples : bridge.least()) : 0, oneDevice ? 0.0 : bridge.extra(),
+                                                  tw::dbToGain (level.gain()), tw::dbToGain (level.likely()), level.isFull() });
 }
 
 // The loudspeaker's thread

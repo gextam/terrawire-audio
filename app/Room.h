@@ -168,7 +168,9 @@ private:
     With headphones, or when nobody knows, long notes are most likely sung. Then a whistle must be as steady as only a machine
     is: its loudness stays within a tenth of a dB of a straight line, while singers waver by about one dB.
 
-    And a howl that drowns everything has no pitch any more. But no voice is as loud as can be for a third of a second. */
+    And a howl that drowns everything has no pitch any more. But no voice is as loud as can be for a third of a second. Where
+    an automatic level keeps the howl from getting that loud, it stays at the limit of that. Voices hardly ever do, so then
+    the guard turns down to see as well. */
 class Guard
 {
 public:
@@ -176,17 +178,22 @@ public:
     void reset() noexcept;
 
     /** B samples of the microphone, after the loudspeaker was taken out.
-        @param echoes  whether the microphone is known to hear the loudspeaker */
-    void listen (const float* sound, bool echoes) noexcept;
+        @param echoes  whether the microphone is known to hear the loudspeaker
+        @param louder  how many times louder it will be made on its way to the loudspeaker */
+    void listen (const float* sound, bool echoes, float louder = 1.0f) noexcept;
 
-    /** How loud the voice for the loudspeaker is, before it was turned down: the mean square over so many seconds. */
-    void weigh (float power, double seconds) noexcept;
+    /** How loud the voice for the loudspeaker is, before it was turned down: the mean square over so many seconds.
+        @param atLimit  whether it has been about as loud as the automatic level lets it get for a while */
+    void weigh (float power, double seconds, bool atLimit = false) noexcept;
 
     /** How far to turn down, in dB: 0 or less. */
     float turn() const noexcept                         { return down; }
 
     /** Whether there is a whistle, for sure. */
     bool whistling() const noexcept                     { return calm < 0.1; }
+
+    /** Whether there may be one: what is heard now says nothing about the voice. */
+    bool isSuspicious() const noexcept                  { return calm < 1.0 || trial > 0 || (full && tries < 2); }
 
 private:
     void look() noexcept;
@@ -196,7 +203,7 @@ private:
     double width = 0.0, hop = 0.0, calm = 0.0;          // Hz, seconds, seconds since the last whistle
     double blast = 0.0;                                 // for how many seconds it has been as loud as can be
     bool echoes = false;
-    float down = 0.0f, top = 0.0f, events = 0.0f;
+    float down = 0.0f, top = 0.0f, events = 0.0f, reach = 1.0f;
 
     struct Tone
     {
@@ -214,6 +221,12 @@ private:
     Tone pure, loudest;
     int trial = 0, truce = 0;                           // looks since turning down to see, looks before doing that again
     float atTrial = 0.0f;
+
+    bool full = false, chase = false;                   // at the limit of the level; still there although it was turned down
+    bool wide = false;                                  // the trial is about all there is, not about a tone
+    int tries = 0, rest = 0;                            // how often such a trial has found nothing; looks before the next one
+    float lately = 0.0f, since = 0.0f;                  // how loud it all was in the last moments, and is since the loudspeaker was turned down
+    double alarm = 1000.0;                              // seconds since such a trial has found something
 
     Fourier fourier { 2048 };
     Numbers ear, view, bell, re, im, power;
